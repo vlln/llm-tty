@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 from .prompt_loader import load_prompt_file
-from .runtime import NullUI, run_session
+from .runtime import run_session
 from .session_store import SessionStore, generate_session_id
 from .tui import TUI
 
@@ -14,16 +14,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="llm-tty",
         usage="llm-tty [options] [prompt]",
-        description="llm-tty - starts an interactive session by default, use -p/--print for non-interactive output",
+        description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("prompt", nargs="?", help="Your prompt")
-    parser.add_argument(
-        "-p",
-        "--print",
-        action="store_true",
-        dest="print_mode",
-        help="Print mode for non-interactive output.",
-    )
     parser.add_argument(
         "-r",
         "--resume",
@@ -32,10 +25,6 @@ def parse_args() -> argparse.Namespace:
         help="Resume a conversation - provide a session ID or interactively select a conversation to resume",
     )
     args = parser.parse_args()
-    if args.print_mode and not args.prompt and not args.resume:
-        parser.error("-p/--print requires a prompt")
-    if args.print_mode and args.resume == "__SELECT__":
-        parser.error("-r/--resume without a session id requires interactive mode")
     return args
 
 
@@ -48,18 +37,6 @@ def main() -> int:
     resume_session_id = resolve_resume_session_id(project_root / "session", args.resume)
     session_id = resume_session_id or generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
-
-    if args.print_mode:
-        result = run_session(
-            prompt=args.prompt or "",
-            project_root=project_root,
-            ui=NullUI(),
-            session_store=session_store,
-            system_prompt=system_prompt,
-            compact_prompt=compact_prompt,
-            resume=bool(resume_session_id),
-        )
-        return result.exit_code
 
     ui = TUI(session_id=session_id)
     holder: dict[str, int] = {"exit_code": 1}

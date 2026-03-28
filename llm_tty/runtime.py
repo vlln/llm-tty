@@ -17,18 +17,6 @@ class SessionResult:
     exit_code: int
 
 
-class NullUI:
-    def post(self, kind: str, payload: str = "") -> None:
-        return None
-
-    def post_message(self, role: str, payload: str) -> None:
-        if role in {"assistant", "shell", "user", "status", "error"}:
-            print(payload)
-
-    def wait_for_user_turn(self, prompt: str) -> str:
-        return input(f"{prompt}\n> ")
-
-
 def run_session(
     prompt: str,
     project_root: Path,

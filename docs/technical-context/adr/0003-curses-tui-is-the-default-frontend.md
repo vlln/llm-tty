@@ -16,7 +16,6 @@ Accepted
 - 前台线程运行 TUI
 - 若 CLI 未提供 prompt，则先在 TUI 中输入首条任务描述，再启动 session
 - `ask_user` 由 TUI 使用 `get_wch()` 接收输入，以支持 UTF-8 字符
-- 保留 `-p` / `--print` 作为非交互后备模式
 
 ## 结果
 
@@ -31,3 +30,4 @@ Accepted
 
 - 界面能力受限于 `curses`
 - 线程间需要事件队列协调
+- 移除了非交互 print-mode，运行时只保留单一 TUI 主路径
