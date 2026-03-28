@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+message="${1-}"
+printf '__LLM_TTY_TELL__:%s\n' "$message" >&2
