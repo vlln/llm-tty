@@ -121,8 +121,6 @@ class TUI:
                 self._prompt_label = "tell"
                 self._prompt = event.payload
                 self._input_buffer = ""
-            elif event.kind == "info":
-                self._append_message("status", event.payload)
             elif event.kind == "stop":
                 self._running = False
 

@@ -80,7 +80,7 @@ class PTYBridge:
                 reason = "eof"
                 break
 
-        text = normalize_text(b"".join(chunks).decode("utf-8", errors="replace"), self.prompt)
+        text = normalize_text(b"".join(chunks).decode("utf-8", errors="replace"))
         return Frame(text=text, reason=reason, raw_bytes=raw_len)
 
     def send_text(self, text: str) -> None:
