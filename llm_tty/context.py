@@ -50,7 +50,7 @@ class ContextManager:
         summary = self._summarize_fn(middle)
         self._messages = [
             *self._messages[: self._anchor_count],
-            {"role": "user", "content": f"[历史摘要]\n{summary}"},
+            {"role": "user", "content": f"[Summary]\n{summary}"},
             *self._messages[-self._keep_last_messages :],
         ]
         self._session_store.rotate_context(self._messages)

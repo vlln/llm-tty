@@ -78,8 +78,6 @@ def run_session(
                         time.sleep(1)
                 else:
                     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-                if not reply.strip():
-                    reply = 'tell "我没有得到可执行的下一步指令。请继续说明你希望我做什么。"'
                 stripped_reply = reply.strip()
                 if stripped_reply.startswith('tell "') and stripped_reply.endswith('"'):
                     tell_message = stripped_reply[6:-1]
