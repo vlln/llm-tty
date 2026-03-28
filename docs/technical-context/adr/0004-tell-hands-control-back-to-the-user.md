@@ -34,6 +34,8 @@ Accepted
 
 用户若输入 `/exit`，则结束当前会话。
 
+`resume` 只支持显式传入 `session_id` 恢复，不提供交互式 session 选择器。
+
 ## 结果
 
 优点：

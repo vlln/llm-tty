@@ -59,12 +59,6 @@ class SessionStore:
                 messages.append({"role": str(record["role"]), "content": str(record["content"])})
         return messages
 
-    def list_sessions(self) -> list[str]:
-        if not self.root_dir.exists():
-            return []
-        session_ids = [path.name for path in self.root_dir.iterdir() if path.is_dir()]
-        return sorted(session_ids, reverse=True)
-
     def _detect_snapshot_index(self) -> int:
         if not self.trajectory_dir.exists():
             return 0

@@ -41,21 +41,6 @@ class TUI:
     def post_message(self, role: str, payload: str) -> None:
         self._events.put(UIEvent(kind="message", role=role, payload=payload))
 
-    def set_session_id(self, session_id: str) -> None:
-        self.session_id = session_id
-
-    def select_resume_session(self, session_ids: list[str]) -> str:
-        self.post_message("status", "Available sessions:")
-        for idx, session_id in enumerate(session_ids, start=1):
-            self.post_message("status", f"{idx}. {session_id}")
-        self.post("resume", "Enter session id")
-        answer = self._answers.get().strip()
-        if answer.isdigit():
-            index = int(answer) - 1
-            if 0 <= index < len(session_ids):
-                return session_ids[index]
-        return answer
-
     def wait_for_user_turn(self, prompt: str) -> str:
         self.post("tell", prompt)
         return self._answers.get()
@@ -113,10 +98,6 @@ class TUI:
                 self._status = event.payload
             elif event.kind == "activity":
                 self._activity = event.payload
-            elif event.kind == "resume":
-                self._prompt_label = "resume"
-                self._prompt = event.payload
-                self._input_buffer = ""
             elif event.kind == "tell":
                 self._prompt_label = "tell"
                 self._prompt = event.payload

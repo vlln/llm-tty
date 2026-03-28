@@ -20,9 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-r",
         "--resume",
-        nargs="?",
-        const="__SELECT__",
-        help="Resume a conversation - provide a session ID or interactively select a conversation to resume",
+        help="Resume a conversation by session ID",
     )
     args = parser.parse_args()
     return args
@@ -44,25 +42,15 @@ def main() -> int:
 
     def worker() -> None:
         try:
-            selected_resume = resume_session_id
-            if args.resume == "__SELECT__":
-                selected_resume = ui.select_resume_session(session_store.list_sessions())
-                if not selected_resume:
-                    raise RuntimeError("resume requires a session id")
-                session_store_local = SessionStore(project_root / "session", selected_resume)
-                ui.set_session_id(selected_resume)
-            else:
-                session_store_local = session_store
-
             ui.post("status", "starting")
             result = run_session(
                 prompt=args.prompt or "",
                 project_root=project_root,
                 ui=ui,
-                session_store=session_store_local,
+                session_store=session_store,
                 system_prompt=system_prompt,
                 compact_prompt=compact_prompt,
-                resume=bool(selected_resume),
+                resume=bool(resume_session_id),
             )
             holder["exit_code"] = result.exit_code
         except BaseException as exc:
@@ -85,7 +73,7 @@ def main() -> int:
 
 
 def resolve_resume_session_id(session_root: Path, resume_value: str | None) -> str | None:
-    if not resume_value or resume_value == "__SELECT__":
+    if not resume_value:
         return None
     session_path = session_root / resume_value / "trajectory" / "context.jsonl"
     if not session_path.exists():
