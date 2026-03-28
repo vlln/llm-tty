@@ -17,13 +17,7 @@ def parse_args() -> argparse.Namespace:
         description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("prompt", nargs="?", help="Your prompt")
-    parser.add_argument(
-        "-r",
-        "--resume",
-        help="Resume a conversation by session ID",
-    )
-    args = parser.parse_args()
-    return args
+    return parser.parse_args()
 
 
 def main() -> int:
@@ -31,9 +25,7 @@ def main() -> int:
     project_root = Path(__file__).resolve().parent.parent
     system_prompt = load_prompt_file(project_root / "SYSTEM.md")
     compact_prompt = load_prompt_file(project_root / "COMPACT.md")
-
-    resume_session_id = resolve_resume_session_id(project_root / "session", args.resume)
-    session_id = resume_session_id or generate_session_id()
+    session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
 
     ui = TUI(session_id=session_id)
@@ -50,7 +42,6 @@ def main() -> int:
                 session_store=session_store,
                 system_prompt=system_prompt,
                 compact_prompt=compact_prompt,
-                resume=bool(resume_session_id),
             )
             holder["exit_code"] = result.exit_code
         except BaseException as exc:
@@ -70,16 +61,5 @@ def main() -> int:
     if "error" in error_holder:
         raise error_holder["error"]
     return holder["exit_code"]
-
-
-def resolve_resume_session_id(session_root: Path, resume_value: str | None) -> str | None:
-    if not resume_value:
-        return None
-    session_path = session_root / resume_value / "trajectory" / "context.jsonl"
-    if not session_path.exists():
-        raise RuntimeError(f"resume session not found: {resume_value}")
-    return resume_value
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

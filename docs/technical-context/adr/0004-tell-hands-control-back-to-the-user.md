@@ -30,11 +30,9 @@ Accepted
 - `role`
 - `content`
 
-不额外保存 `source` 或隐藏前缀；TUI 渲染与 resume 恢复依赖 `tell` 语义和消息时序推断“这条 user 是真人输入还是 shell 输出”。
+不额外保存 `source` 或隐藏前缀；TUI 渲染依赖 `tell` 语义和消息时序推断“这条 user 是真人输入还是 shell 输出”。
 
 用户若输入 `/exit`，则结束当前会话。
-
-`resume` 只支持显式传入 `session_id` 恢复，不提供交互式 session 选择器。
 
 ## 结果
 
@@ -47,4 +45,3 @@ Accepted
 代价：
 
 - 不再有“模型主动终止整个程序”的单独命令
-- `--resume` 恢复的是 conversation context，不是原始 shell 进程状态

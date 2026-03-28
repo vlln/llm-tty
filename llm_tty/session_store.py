@@ -46,19 +46,6 @@ class SessionStore:
                 }
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    def load_messages(self) -> list[dict[str, str]]:
-        if not self.context_path.exists():
-            return []
-        messages: list[dict[str, str]] = []
-        with self.context_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                record = json.loads(line)
-                messages.append({"role": str(record["role"]), "content": str(record["content"])})
-        return messages
-
     def _detect_snapshot_index(self) -> int:
         if not self.trajectory_dir.exists():
             return 0

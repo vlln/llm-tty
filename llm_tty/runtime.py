@@ -24,19 +24,14 @@ def run_session(
     session_store: SessionStore,
     system_prompt: str,
     compact_prompt: str,
-    resume: bool = False,
 ) -> SessionResult:
     client = LLMClient()
-    initial_messages = (
-        session_store.load_messages()
-        if resume
-        else [{"role": "system", "content": system_prompt}]
-    )
+    initial_messages = [{"role": "system", "content": system_prompt}]
     context = ContextManager(
         summarize_fn=lambda messages: client.summarize(messages, compact_prompt),
         session_store=session_store,
         initial_messages=initial_messages,
-        persist_initial_messages=not resume,
+        persist_initial_messages=True,
     )
     bridge = PTYBridge(bin_dir=str(project_root / "bin"))
     bridge.start()
@@ -45,18 +40,12 @@ def run_session(
     startup_frame = bridge.read_frame()
     _, startup_visible = parse_control_lines(startup_frame.text)
     current_prompt = extract_prompt_line(startup_visible)
-
-    if resume:
-        ui.post_message("status", "Resumed conversation in a fresh shell session.")
-        render_history(ui, initial_messages)
-        pending_user_prompt = extract_last_tell_message(initial_messages) or "Continue the conversation"
-    else:
-        seeded = 'tell "已就绪，请下达任务。"'
-        context.append_assistant_text(seeded)
-        ui.post_message("assistant", seeded)
-        ui.post_message("shell", format_tell_shell_output(seeded, current_prompt))
-        pending_user_prompt = "已就绪，请下达任务。"
-    queued_user_input = prompt.strip() if prompt.strip() and not resume else None
+    seeded = 'tell "已就绪，请下达任务。"'
+    context.append_assistant_text(seeded)
+    ui.post_message("assistant", seeded)
+    ui.post_message("shell", format_tell_shell_output(seeded, current_prompt))
+    pending_user_prompt = "已就绪，请下达任务。"
+    queued_user_input = prompt.strip() if prompt.strip() else None
 
     try:
         while True:
@@ -148,37 +137,6 @@ def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, l
         return text, pending_echo_lines
 
     return "\n".join(text_lines[index:]), remaining_pending
-
-
-def extract_last_tell_message(messages: list[dict[str, str]]) -> str | None:
-    for message in reversed(messages):
-        if message.get("role") != "assistant":
-            continue
-        content = message.get("content", "").strip()
-        if is_tell_message(content):
-            return extract_tell_message(content)
-    return None
-
-
-def render_history(ui: object, messages: list[dict[str, str]]) -> None:
-    waiting_for_human = False
-    seen_assistant = False
-    for message in messages:
-        content = message.get("content", "")
-        if not content.strip() or message.get("role") == "system":
-            continue
-        if message.get("role") == "assistant":
-            ui.post_message("assistant", content)
-            seen_assistant = True
-            waiting_for_human = is_tell_message(content)
-            continue
-        if not seen_assistant or waiting_for_human:
-            ui.post_message("user", display_user_content(content))
-            waiting_for_human = False
-        else:
-            ui.post_message("shell", content)
-
-
 def is_tell_message(content: str) -> bool:
     content = content.strip()
     return content.startswith('tell "') and content.endswith('"')
@@ -200,30 +158,9 @@ def join_user_and_prompt(user_text: str, prompt_line: str) -> str:
     return f"{user_text}\n{prompt_line}" if prompt_line else user_text
 
 
-def display_user_content(content: str) -> str:
-    lines = content.splitlines()
-    if len(lines) >= 2 and is_prompt_like(lines[-1]):
-        return "\n".join(lines[:-1]).strip()
-    return content
-
-
 def extract_prompt_line(text: str) -> str:
     lines = [line for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else ""
-
-
-def is_prompt_like(line: str) -> bool:
-    stripped = line.strip()
-    return (
-        stripped.endswith("$")
-        or stripped.endswith("#")
-        or stripped.endswith("%")
-        or stripped.endswith("$ ")
-        or stripped.endswith("# ")
-        or stripped.endswith("% ")
-    )
-
-
 def collect_shell_output(
     bridge: PTYBridge,
     pending_echo_lines: list[str],
