@@ -1,11 +1,22 @@
 from __future__ import annotations
 
+import re
 import time
 
 from .context import ContextManager
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
+
+
+SHELL_PROMPT_RE = re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$")
+PYTHON_PROMPT_RE = re.compile(r"^(>>>|\.\.\.) ?$")
+NODE_PROMPT_RE = re.compile(r"^> ?$")
+SQLITE_PROMPT_RE = re.compile(r"^sqlite> ?$")
+MYSQL_PROMPT_RE = re.compile(r"^(mysql|mariadb)> ?$")
+POSTGRES_PROMPT_RE = re.compile(r"^[A-Za-z0-9_:-]+[=#-]> ?$")
+IRB_PROMPT_RE = re.compile(r"^irb\(.+\):\d+:\d+> ?$")
+GDB_PROMPT_RE = re.compile(r"^\(gdb\) ?$")
 
 
 def run_session(
@@ -158,10 +169,14 @@ def looks_like_prompt(line: str) -> bool:
     stripped = line.rstrip()
     if not stripped:
         return False
-    if stripped in {">>>", "..."}:
-        return True
-    if stripped.endswith(">>>") or stripped.endswith("..."):
-        return True
-    if stripped.endswith("$") or stripped.endswith("#") or stripped.endswith("%"):
-        return True
-    return False
+    patterns = (
+        PYTHON_PROMPT_RE,
+        NODE_PROMPT_RE,
+        SQLITE_PROMPT_RE,
+        MYSQL_PROMPT_RE,
+        POSTGRES_PROMPT_RE,
+        IRB_PROMPT_RE,
+        GDB_PROMPT_RE,
+        SHELL_PROMPT_RE,
+    )
+    return any(pattern.match(stripped) for pattern in patterns)
