@@ -5,29 +5,14 @@ import queue
 import textwrap
 import time
 import unicodedata
-from dataclasses import dataclass
-
-
-@dataclass
-class UIEvent:
-    kind: str
-    role: str = ""
-    payload: str = ""
-
-
-@dataclass
-class DisplayLine:
-    role: str
-    text: str
-    kind: str = "body"
 
 
 class TUI:
     def __init__(self, session_id: str) -> None:
         self.session_id = session_id
-        self._events: "queue.Queue[UIEvent]" = queue.Queue()
+        self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
         self._answers: "queue.Queue[str]" = queue.Queue()
-        self._lines: list[DisplayLine] = []
+        self._lines: list[tuple[str, str, str]] = []
         self._status = "awaiting-prompt"
         self._activity = "idle"
         self._prompt = ""
@@ -35,10 +20,10 @@ class TUI:
         self._running = True
 
     def post(self, kind: str, payload: str = "") -> None:
-        self._events.put(UIEvent(kind=kind, payload=payload))
+        self._events.put((kind, "", payload))
 
     def post_message(self, role: str, payload: str) -> None:
-        self._events.put(UIEvent(kind="message", role=role, payload=payload))
+        self._events.put(("message", role, payload))
 
     def wait_for_user_turn(self, prompt: str) -> str:
         self.post("tell", prompt)
@@ -88,19 +73,19 @@ class TUI:
     def _drain_events(self) -> None:
         while True:
             try:
-                event = self._events.get_nowait()
+                kind, role, payload = self._events.get_nowait()
             except queue.Empty:
                 return
-            if event.kind == "message":
-                self._append_message(event.role, event.payload)
-            elif event.kind == "status":
-                self._status = event.payload
-            elif event.kind == "activity":
-                self._activity = event.payload
-            elif event.kind == "tell":
-                self._prompt = event.payload
+            if kind == "message":
+                self._append_message(role, payload)
+            elif kind == "status":
+                self._status = payload
+            elif kind == "activity":
+                self._activity = payload
+            elif kind == "tell":
+                self._prompt = payload
                 self._input_buffer = ""
-            elif event.kind == "stop":
+            elif kind == "stop":
                 self._running = False
 
     def _render(self, stdscr: curses.window) -> None:
@@ -112,18 +97,17 @@ class TUI:
         stdscr.hline(1, 0, ord("-"), max(1, width - 1))
 
         wrapped_lines: list[tuple[str, str, str]] = []
-        for line in self._lines[-400:]:
-            indent = self._indent_for_line(line)
+        for role, kind, text in self._lines[-400:]:
+            indent = self._indent_for_line(role, kind)
             available = max(1, width - 1 - indent)
-            parts = textwrap.wrap(line.text, width=available) or [""]
+            parts = textwrap.wrap(text, width=available) or [""]
             for part in parts:
-                wrapped_lines.append((line.role, line.kind, part))
+                wrapped_lines.append((role, kind, part))
         visible = wrapped_lines[-(output_height - 2) :]
         for idx, (role, kind, line) in enumerate(visible, start=2):
             if idx >= height - 2:
                 break
-            display_line = DisplayLine(role=role, kind=kind, text=line)
-            indent = self._indent_for_line(display_line)
+            indent = self._indent_for_line(role, kind)
             if role == "shell" and line[:2] in {"│ ", "└ "}:
                 stdscr.addnstr(idx, indent, line[:2], 2, curses.color_pair(7))
                 stdscr.addnstr(
@@ -131,10 +115,10 @@ class TUI:
                     indent + 2,
                     line[2:],
                     max(1, width - 1 - indent - 2),
-                    self._color_for_line(display_line),
+                    self._color_for_line(role, kind),
                 )
             else:
-                color = self._color_for_line(display_line)
+                color = self._color_for_line(role, kind)
                 stdscr.addnstr(idx, indent, line, max(1, width - 1 - indent), color)
 
         stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
@@ -173,40 +157,40 @@ class TUI:
         else:
             title = ""
         if title and not merged_shell:
-            self._lines.append(DisplayLine(role=role, text=title, kind="header"))
+            self._lines.append((role, "header", title))
         lines = payload.splitlines() or [""]
         if role == "shell":
             for index, line in enumerate(lines):
                 prefix = "└ " if index == len(lines) - 1 else "│ "
-                self._lines.append(DisplayLine(role=role, text=f"{prefix}{line}", kind="shell"))
+                self._lines.append((role, "shell", f"{prefix}{line}"))
         else:
             for line in lines:
-                self._lines.append(DisplayLine(role=role, text=line, kind="body"))
-        self._lines.append(DisplayLine(role="spacer", text="", kind="spacer"))
+                self._lines.append((role, "body", line))
+        self._lines.append(("spacer", "spacer", ""))
 
     @staticmethod
-    def _indent_for_line(line: DisplayLine) -> int:
-        if line.kind == "header":
+    def _indent_for_line(role: str, kind: str) -> int:
+        if kind == "header":
             return 0
-        if line.role == "user":
+        if role == "user":
             return 2
-        if line.role == "assistant":
+        if role == "assistant":
             return 4
-        if line.role == "shell":
+        if role == "shell":
             return 6
         return 0
 
     @staticmethod
-    def _color_for_line(line: DisplayLine) -> int:
-        if line.kind == "header":
+    def _color_for_line(role: str, kind: str) -> int:
+        if kind == "header":
             mapping = {
                 "user": curses.color_pair(2),
                 "assistant": curses.color_pair(5) | curses.A_BOLD,
                 "shell": curses.color_pair(5) | curses.A_BOLD,
                 "error": curses.color_pair(6),
             }
-            return mapping.get(line.role, curses.A_NORMAL)
-        if line.kind == "shell":
+            return mapping.get(role, curses.A_NORMAL)
+        if kind == "shell":
             return curses.color_pair(1)
         mapping = {
             "user": curses.color_pair(7),
@@ -214,17 +198,17 @@ class TUI:
             "error": curses.color_pair(6),
             "spacer": curses.A_NORMAL,
         }
-        return mapping.get(line.role, curses.A_NORMAL)
+        return mapping.get(role, curses.A_NORMAL)
 
     def _should_merge_with_previous(self) -> bool:
-        for line in reversed(self._lines):
-            if line.role == "spacer":
+        for role, _, _ in reversed(self._lines):
+            if role == "spacer":
                 continue
-            return line.role in {"assistant", "shell"}
+            return role in {"assistant", "shell"}
         return False
 
     def _trim_trailing_spacer(self) -> None:
-        while self._lines and self._lines[-1].role == "spacer":
+        while self._lines and self._lines[-1][0] == "spacer":
             self._lines.pop()
 
     def _activity_indicator(self) -> str:

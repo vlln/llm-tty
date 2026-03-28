@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import time
 
 from .context import ContextManager
@@ -10,20 +8,13 @@ from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 
 
-@dataclass
-class SessionResult:
-    session_id: str
-    exit_code: int
-
-
 def run_session(
     prompt: str,
-    project_root: Path,
     ui: object,
     session_store: SessionStore,
     system_prompt: str,
     compact_prompt: str,
-) -> SessionResult:
+) -> int:
     client = LLMClient()
     initial_messages = [{"role": "system", "content": system_prompt}]
     context = ContextManager(
@@ -32,7 +23,7 @@ def run_session(
         initial_messages=initial_messages,
         persist_initial_messages=True,
     )
-    bridge = PTYBridge(bin_dir=str(project_root / "bin"))
+    bridge = PTYBridge()
     bridge.start()
     ui.post("status", "running")
     ui.post("activity", "bash")
@@ -58,7 +49,7 @@ def run_session(
                 ui.post_message("user", answer)
             if answer.strip() == "/exit":
                 ui.post("status", "stopped")
-                return SessionResult(session_id=session_store.session_id, exit_code=0)
+                return 0
             context.append_user_text(join_user_and_prompt(answer, current_prompt))
 
             while True:
@@ -86,7 +77,7 @@ def run_session(
                 )
                 if exit_code is not None:
                     ui.post("status", f"done exit={exit_code}")
-                    return SessionResult(session_id=session_store.session_id, exit_code=exit_code)
+                    return exit_code
                 if not shell_output.strip() and current_prompt:
                     shell_output = current_prompt
                 ui.post_message("shell", shell_output)

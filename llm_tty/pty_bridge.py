@@ -12,11 +12,9 @@ from .frame import Frame, normalize_text
 class PTYBridge:
     def __init__(
         self,
-        bin_dir: str,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
     ) -> None:
-        self.bin_dir = bin_dir
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
         self.pid: Optional[int] = None
@@ -27,7 +25,6 @@ class PTYBridge:
         pid, master_fd = pty.fork()
         if pid == 0:
             env = os.environ.copy()
-            env["PATH"] = f"{self.bin_dir}:{env.get('PATH', '')}"
             env["TERM"] = env.get("TERM", "xterm-256color")
             os.execvpe("bash", ["bash", "-i"], env)
 

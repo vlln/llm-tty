@@ -35,15 +35,13 @@ def main() -> int:
     def worker() -> None:
         try:
             ui.post("status", "starting")
-            result = run_session(
+            holder["exit_code"] = run_session(
                 prompt=args.prompt or "",
-                project_root=project_root,
                 ui=ui,
                 session_store=session_store,
                 system_prompt=system_prompt,
                 compact_prompt=compact_prompt,
             )
-            holder["exit_code"] = result.exit_code
         except BaseException as exc:
             error_holder["error"] = exc
             ui.post_message("error", f"fatal: {exc}")
