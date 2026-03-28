@@ -17,7 +17,7 @@ Accepted
 - `tell "question"`
 - `tell "结论"`
 
-`tell` 通过 shell 命令输出哨兵行，宿主进程检测到后：
+`tell` 不再依赖 shell 哨兵命令；runtime 直接在 LLM 输出层识别它，并在宿主侧执行切换：
 
 1. 在 TUI 中展示 `tell` 内容
 2. 暂停代理执行

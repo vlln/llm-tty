@@ -5,7 +5,6 @@ from pathlib import Path
 import time
 
 from .context import ContextManager
-from .frame import parse_control_lines
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
@@ -38,8 +37,7 @@ def run_session(
     ui.post("status", "running")
     ui.post("activity", "bash")
     startup_frame = bridge.read_frame()
-    _, startup_visible = parse_control_lines(startup_frame.text)
-    current_prompt = extract_prompt_line(startup_visible)
+    current_prompt = extract_prompt_line(startup_frame.text)
     seeded = 'tell "已就绪，请下达任务。"'
     context.append_assistant_text(seeded)
     ui.post_message("assistant", seeded)
@@ -61,7 +59,7 @@ def run_session(
             if answer.strip() == "/exit":
                 ui.post("status", "stopped")
                 return SessionResult(session_id=session_store.session_id, exit_code=0)
-            context.append_human_text(join_user_and_prompt(answer, current_prompt))
+            context.append_user_text(join_user_and_prompt(answer, current_prompt))
 
             while True:
                 ui.post("status", "running")
@@ -91,7 +89,7 @@ def run_session(
                 if not shell_output.strip() and current_prompt:
                     shell_output = current_prompt
                 ui.post_message("shell", shell_output)
-                context.append_tty_output(shell_output)
+                context.append_user_text(shell_output)
                 continue
     finally:
         bridge.terminate()
@@ -166,11 +164,11 @@ def collect_shell_output(
     pending_echo_lines: list[str],
 ) -> tuple[str, str, int | None]:
     chunks: list[str] = []
-    current_prompt = bridge.prompt
+    current_prompt = ""
     deadline = time.monotonic() + bridge.max_frame_ms / 1000
     while True:
         frame = bridge.read_frame()
-        controls, visible_text = parse_control_lines(frame.text)
+        visible_text = frame.text
         visible_text, pending_echo_lines = strip_echoed_input(visible_text, pending_echo_lines)
         if visible_text:
             chunks.append(visible_text)
@@ -179,8 +177,6 @@ def collect_shell_output(
                 current_prompt = prompt_candidate
         if frame.reason == "eof":
             return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
-        if frame.reason == "prompt":
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, None
         if frame.reason == "idle":
             if time.monotonic() < deadline:
                 continue

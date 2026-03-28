@@ -15,12 +15,10 @@ class PTYBridge:
         bin_dir: str,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
-        prompt: str = "",
     ) -> None:
         self.bin_dir = bin_dir
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
-        self.prompt = prompt
         self.pid: Optional[int] = None
         self.master_fd: Optional[int] = None
         self.exit_status: Optional[int] = None
@@ -42,7 +40,6 @@ class PTYBridge:
             raise RuntimeError("pty bridge not started")
 
         chunks: list[bytes] = []
-        raw_len = 0
         deadline = self._now() + self.max_frame_ms / 1000
         reason = "idle"
 
@@ -62,11 +59,6 @@ class PTYBridge:
                     reason = "eof"
                     break
                 chunks.append(chunk)
-                raw_len += len(chunk)
-                raw_text = b"".join(chunks).decode("utf-8", errors="replace")
-                if self.prompt and raw_text.endswith(self.prompt):
-                    reason = "prompt"
-                    break
                 if self._now() >= deadline:
                     reason = "idle"
                     break
@@ -81,7 +73,7 @@ class PTYBridge:
                 break
 
         text = normalize_text(b"".join(chunks).decode("utf-8", errors="replace"))
-        return Frame(text=text, reason=reason, raw_bytes=raw_len)
+        return Frame(text=text, reason=reason)
 
     def send_text(self, text: str) -> None:
         if self.master_fd is None:

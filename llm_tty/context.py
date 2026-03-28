@@ -28,21 +28,15 @@ class ContextManager:
     def build_messages(self) -> list[dict[str, str]]:
         return list(self._messages)
 
-    def append_tty_output(self, frame_text: str) -> None:
-        if frame_text.strip():
-            message = {"role": "user", "content": frame_text}
+    def append_user_text(self, text: str) -> None:
+        if text.strip():
+            message = {"role": "user", "content": text}
             self._messages.append(message)
             self._session_store.append_message(message["role"], message["content"])
 
     def append_assistant_text(self, text: str) -> None:
         if text.strip():
             message = {"role": "assistant", "content": text}
-            self._messages.append(message)
-            self._session_store.append_message(message["role"], message["content"])
-
-    def append_human_text(self, text: str) -> None:
-        if text.strip():
-            message = {"role": "user", "content": text}
             self._messages.append(message)
             self._session_store.append_message(message["role"], message["content"])
 
