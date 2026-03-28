@@ -28,30 +28,26 @@ def run_session(
     ui.post("status", "running")
     ui.post("activity", "bash")
     startup_frame = bridge.read_frame()
-    startup_lines = [line for line in startup_frame.text.splitlines() if line.strip()]
-    current_prompt = startup_lines[-1] if startup_lines else ""
-    seeded = 'tell "已就绪，请下达任务。"'
-    context.append_assistant_text(seeded)
-    ui.post_message("assistant", seeded)
-    ui.post_message("shell", render_tell_output("已就绪，请下达任务。", current_prompt))
-    pending_user_prompt = "已就绪，请下达任务。"
-    queued_user_input = prompt.strip() if prompt.strip() else None
+    startup_output = startup_frame.text.strip()
+    if startup_output:
+        ui.post_message("shell", startup_output)
+        context.append_user_text(startup_output)
 
     try:
         while True:
-            if queued_user_input is not None:
-                answer = queued_user_input
-                queued_user_input = None
+            if prompt.strip():
+                answer = prompt.strip()
+                prompt = ""
                 ui.post_message("user", answer)
             else:
                 ui.post("status", "waiting-user")
                 ui.post("activity", "user")
-                answer = ui.wait_for_user_turn(pending_user_prompt)
+                answer = ui.wait_for_user_turn("请输入任务或下一步指令。")
                 ui.post_message("user", answer)
             if answer.strip() == "/exit":
                 ui.post("status", "stopped")
                 return 0
-            context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
+            context.append_user_text(answer)
 
             while True:
                 ui.post("status", "running")
@@ -74,25 +70,29 @@ def run_session(
                     tell_message = stripped_reply[6:-1]
                     context.append_assistant_text(reply)
                     ui.post_message("assistant", reply)
-                    ui.post_message("shell", render_tell_output(tell_message, current_prompt))
-                    pending_user_prompt = tell_message
-                    break
+                    ui.post("activity", "user")
+                    answer = ui.wait_for_user_turn(tell_message)
+                    ui.post_message("user", answer)
+                    if answer.strip() == "/exit":
+                        ui.post("status", "stopped")
+                        return 0
+                    context.append_user_text(answer)
+                    continue
 
                 context.append_assistant_text(reply)
                 ui.post_message("assistant", reply)
                 bridge.send_text(reply)
                 ui.post("activity", "bash")
-                shell_output, current_prompt, exit_code = collect_shell_output(
+                shell_output, exit_code = collect_shell_output(
                     bridge,
                     [line for line in reply.strip().splitlines() if line.strip()],
                 )
                 if exit_code is not None:
                     ui.post("status", f"done exit={exit_code}")
                     return exit_code
-                if not shell_output.strip() and current_prompt:
-                    shell_output = current_prompt
-                ui.post_message("shell", shell_output)
-                context.append_user_text(shell_output)
+                if shell_output.strip():
+                    ui.post_message("shell", shell_output)
+                    context.append_user_text(shell_output)
                 continue
     finally:
         bridge.terminate()
@@ -125,15 +125,11 @@ def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, l
     return "\n".join(text_lines[index:]), remaining_pending
 
 
-def render_tell_output(message: str, prompt_line: str) -> str:
-    parts = [part for part in [message, prompt_line] if part]
-    return "\n".join(parts)
 def collect_shell_output(
     bridge: PTYBridge,
     pending_echo_lines: list[str],
-) -> tuple[str, str, int | None]:
+) -> tuple[str, int | None]:
     chunks: list[str] = []
-    current_prompt = ""
     deadline = time.monotonic() + bridge.max_frame_ms / 1000
     while True:
         frame = bridge.read_frame()
@@ -141,13 +137,9 @@ def collect_shell_output(
         visible_text, pending_echo_lines = strip_echoed_input(visible_text, pending_echo_lines)
         if visible_text:
             chunks.append(visible_text)
-            visible_lines = [line for line in visible_text.splitlines() if line.strip()]
-            prompt_candidate = visible_lines[-1] if visible_lines else ""
-            if prompt_candidate:
-                current_prompt = prompt_candidate
         if frame.reason == "eof":
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
+            return "\n".join(part for part in chunks if part.strip()), bridge.wait()
         if frame.reason == "idle":
             if time.monotonic() < deadline:
                 continue
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, None
+            return "\n".join(part for part in chunks if part.strip()), None
