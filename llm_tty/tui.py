@@ -98,7 +98,16 @@ class TUI:
 
         wrapped_lines: list[tuple[str, str, str]] = []
         for role, kind, text in self._lines[-400:]:
-            indent = self._indent_for_line(role, kind)
+            if kind == "header":
+                indent = 0
+            elif role == "user":
+                indent = 2
+            elif role == "assistant":
+                indent = 4
+            elif role == "shell":
+                indent = 6
+            else:
+                indent = 0
             available = max(1, width - 1 - indent)
             parts = textwrap.wrap(text, width=available) or [""]
             for part in parts:
@@ -107,18 +116,57 @@ class TUI:
         for idx, (role, kind, line) in enumerate(visible, start=2):
             if idx >= height - 2:
                 break
-            indent = self._indent_for_line(role, kind)
+            if kind == "header":
+                indent = 0
+            elif role == "user":
+                indent = 2
+            elif role == "assistant":
+                indent = 4
+            elif role == "shell":
+                indent = 6
+            else:
+                indent = 0
             if role == "shell" and line[:2] in {"│ ", "└ "}:
                 stdscr.addnstr(idx, indent, line[:2], 2, curses.color_pair(7))
+                if kind == "shell":
+                    color = curses.color_pair(1)
+                elif kind == "header":
+                    color = curses.color_pair(5) | curses.A_BOLD
+                elif role == "user":
+                    color = curses.color_pair(7)
+                elif role == "assistant":
+                    color = curses.color_pair(7) | curses.A_DIM
+                elif role == "error":
+                    color = curses.color_pair(6)
+                else:
+                    color = curses.A_NORMAL
                 stdscr.addnstr(
                     idx,
                     indent + 2,
                     line[2:],
                     max(1, width - 1 - indent - 2),
-                    self._color_for_line(role, kind),
+                    color,
                 )
             else:
-                color = self._color_for_line(role, kind)
+                if kind == "header":
+                    if role == "user":
+                        color = curses.color_pair(2)
+                    elif role in {"assistant", "shell"}:
+                        color = curses.color_pair(5) | curses.A_BOLD
+                    elif role == "error":
+                        color = curses.color_pair(6)
+                    else:
+                        color = curses.A_NORMAL
+                elif kind == "shell":
+                    color = curses.color_pair(1)
+                elif role == "user":
+                    color = curses.color_pair(7)
+                elif role == "assistant":
+                    color = curses.color_pair(7) | curses.A_DIM
+                elif role == "error":
+                    color = curses.color_pair(6)
+                else:
+                    color = curses.A_NORMAL
                 stdscr.addnstr(idx, indent, line, max(1, width - 1 - indent), color)
 
         stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
@@ -167,38 +215,6 @@ class TUI:
             for line in lines:
                 self._lines.append((role, "body", line))
         self._lines.append(("spacer", "spacer", ""))
-
-    @staticmethod
-    def _indent_for_line(role: str, kind: str) -> int:
-        if kind == "header":
-            return 0
-        if role == "user":
-            return 2
-        if role == "assistant":
-            return 4
-        if role == "shell":
-            return 6
-        return 0
-
-    @staticmethod
-    def _color_for_line(role: str, kind: str) -> int:
-        if kind == "header":
-            mapping = {
-                "user": curses.color_pair(2),
-                "assistant": curses.color_pair(5) | curses.A_BOLD,
-                "shell": curses.color_pair(5) | curses.A_BOLD,
-                "error": curses.color_pair(6),
-            }
-            return mapping.get(role, curses.A_NORMAL)
-        if kind == "shell":
-            return curses.color_pair(1)
-        mapping = {
-            "user": curses.color_pair(7),
-            "assistant": curses.color_pair(7) | curses.A_DIM,
-            "error": curses.color_pair(6),
-            "spacer": curses.A_NORMAL,
-        }
-        return mapping.get(role, curses.A_NORMAL)
 
     def _should_merge_with_previous(self) -> bool:
         for role, _, _ in reversed(self._lines):

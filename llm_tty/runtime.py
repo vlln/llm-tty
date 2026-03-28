@@ -57,7 +57,16 @@ def run_session(
                 ui.post("status", "running")
                 ui.post("activity", "llm")
                 context.compact_if_needed()
-                reply = complete_with_retry(client, context.build_messages())
+                last_error: Exception | None = None
+                for _ in range(3):
+                    try:
+                        reply = client.complete(context.build_messages())
+                        break
+                    except LLMError as exc:
+                        last_error = exc
+                        time.sleep(1)
+                else:
+                    raise RuntimeError(f"LLM request failed after retries: {last_error}")
                 if not reply.strip():
                     reply = 'tell "我没有得到可执行的下一步指令。请继续说明你希望我做什么。"'
                 stripped_reply = reply.strip()
@@ -88,17 +97,6 @@ def run_session(
     finally:
         bridge.terminate()
         bridge.close()
-
-
-def complete_with_retry(client: LLMClient, messages: list[dict[str, str]]) -> str:
-    last_error: Exception | None = None
-    for _ in range(3):
-        try:
-            return client.complete(messages)
-        except LLMError as exc:
-            last_error = exc
-            time.sleep(1)
-    raise RuntimeError(f"LLM request failed after retries: {last_error}")
 
 
 def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, list[str]]:
