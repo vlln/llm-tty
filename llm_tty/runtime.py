@@ -28,7 +28,8 @@ def run_session(
     ui.post("status", "running")
     ui.post("activity", "bash")
     startup_frame = bridge.read_frame()
-    current_prompt = extract_prompt_line(startup_frame.text)
+    startup_lines = [line for line in startup_frame.text.splitlines() if line.strip()]
+    current_prompt = startup_lines[-1] if startup_lines else ""
     seeded = 'tell "已就绪，请下达任务。"'
     context.append_assistant_text(seeded)
     ui.post_message("assistant", seeded)
@@ -50,7 +51,7 @@ def run_session(
             if answer.strip() == "/exit":
                 ui.post("status", "stopped")
                 return 0
-            context.append_user_text(join_user_and_prompt(answer, current_prompt))
+            context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
             while True:
                 ui.post("status", "running")
@@ -59,8 +60,9 @@ def run_session(
                 reply = complete_with_retry(client, context.build_messages())
                 if not reply.strip():
                     reply = 'tell "我没有得到可执行的下一步指令。请继续说明你希望我做什么。"'
-                tell_message = parse_tell_message(reply)
-                if tell_message is not None:
+                stripped_reply = reply.strip()
+                if stripped_reply.startswith('tell "') and stripped_reply.endswith('"'):
+                    tell_message = stripped_reply[6:-1]
                     context.append_assistant_text(reply)
                     ui.post_message("assistant", reply)
                     ui.post_message("shell", render_tell_output(tell_message, current_prompt))
@@ -73,7 +75,7 @@ def run_session(
                 ui.post("activity", "bash")
                 shell_output, current_prompt, exit_code = collect_shell_output(
                     bridge,
-                    build_pending_echo_lines(reply),
+                    [line for line in reply.strip().splitlines() if line.strip()],
                 )
                 if exit_code is not None:
                     ui.post("status", f"done exit={exit_code}")
@@ -97,10 +99,6 @@ def complete_with_retry(client: LLMClient, messages: list[dict[str, str]]) -> st
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-
-
-def build_pending_echo_lines(text: str) -> list[str]:
-    return [line for line in text.strip().splitlines() if line.strip()]
 
 
 def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, list[str]]:
@@ -127,25 +125,11 @@ def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, l
         return text, pending_echo_lines
 
     return "\n".join(text_lines[index:]), remaining_pending
-def parse_tell_message(content: str) -> str | None:
-    content = content.strip()
-    if not content.startswith('tell "') or not content.endswith('"'):
-        return None
-    return content[6:-1]
 
 
 def render_tell_output(message: str, prompt_line: str) -> str:
     parts = [part for part in [message, prompt_line] if part]
     return "\n".join(parts)
-
-
-def join_user_and_prompt(user_text: str, prompt_line: str) -> str:
-    return f"{user_text}\n{prompt_line}" if prompt_line else user_text
-
-
-def extract_prompt_line(text: str) -> str:
-    lines = [line for line in text.splitlines() if line.strip()]
-    return lines[-1] if lines else ""
 def collect_shell_output(
     bridge: PTYBridge,
     pending_echo_lines: list[str],
@@ -159,7 +143,8 @@ def collect_shell_output(
         visible_text, pending_echo_lines = strip_echoed_input(visible_text, pending_echo_lines)
         if visible_text:
             chunks.append(visible_text)
-            prompt_candidate = extract_prompt_line(visible_text)
+            visible_lines = [line for line in visible_text.splitlines() if line.strip()]
+            prompt_candidate = visible_lines[-1] if visible_lines else ""
             if prompt_candidate:
                 current_prompt = prompt_candidate
         if frame.reason == "eof":
