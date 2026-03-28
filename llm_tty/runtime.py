@@ -131,7 +131,6 @@ def collect_shell_output(
 ) -> tuple[str, str, int | None]:
     chunks: list[str] = []
     current_prompt = ""
-    deadline = time.monotonic() + bridge.max_frame_ms / 1000
     while True:
         frame = bridge.read_frame()
         visible_text = frame.text
@@ -142,14 +141,27 @@ def collect_shell_output(
             prompt_candidate = visible_lines[-1] if visible_lines else ""
             if prompt_candidate:
                 current_prompt = prompt_candidate
+                if looks_like_prompt(prompt_candidate):
+                    return "\n".join(part for part in chunks if part.strip()), current_prompt, None
         if frame.reason == "eof":
             return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
         if frame.reason == "idle":
-            if time.monotonic() < deadline:
-                continue
             return "\n".join(part for part in chunks if part.strip()), current_prompt, None
 
 
 def render_tell_output(message: str, prompt_line: str) -> str:
     parts = [part for part in [message, prompt_line] if part]
     return "\n".join(parts)
+
+
+def looks_like_prompt(line: str) -> bool:
+    stripped = line.rstrip()
+    if not stripped:
+        return False
+    if stripped in {">>>", "..."}:
+        return True
+    if stripped.endswith(">>>") or stripped.endswith("..."):
+        return True
+    if stripped.endswith("$") or stripped.endswith("#") or stripped.endswith("%"):
+        return True
+    return False
