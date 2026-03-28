@@ -31,7 +31,6 @@ class TUI:
         self._status = "awaiting-prompt"
         self._activity = "idle"
         self._prompt = ""
-        self._prompt_label = ""
         self._input_buffer = ""
         self._running = True
 
@@ -45,7 +44,7 @@ class TUI:
         self.post("tell", prompt)
         return self._answers.get()
 
-    def run(self) -> None:
+    def run(self) -> bool:
         try:
             curses.wrapper(self._main)
             return True
@@ -99,7 +98,6 @@ class TUI:
             elif event.kind == "activity":
                 self._activity = event.payload
             elif event.kind == "tell":
-                self._prompt_label = "tell"
                 self._prompt = event.payload
                 self._input_buffer = ""
             elif event.kind == "stop":
@@ -141,8 +139,7 @@ class TUI:
 
         stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
         if self._prompt:
-            prefix = f"{self._prompt_label}> "
-            input_line = f"{prefix}{self._input_buffer}"
+            input_line = f"tell> {self._input_buffer}"
         else:
             input_line = "agent running; input locked"
         stdscr.addnstr(height - 1, 0, input_line, width - 1)
@@ -155,7 +152,6 @@ class TUI:
         if key in ("\n", "\r", curses.KEY_ENTER):
             self._answers.put(self._input_buffer)
             self._prompt = ""
-            self._prompt_label = ""
             self._input_buffer = ""
             return
         if key in ("\b", "\x7f", curses.KEY_BACKSPACE):
@@ -165,10 +161,17 @@ class TUI:
             self._input_buffer += key
 
     def _append_message(self, role: str, payload: str) -> None:
-        merged_shell = role == "shell" and self._should_merge_with_previous(role)
+        merged_shell = role == "shell" and self._should_merge_with_previous()
         if merged_shell:
             self._trim_trailing_spacer()
-        title = self._title_for_role(role)
+        if role == "user":
+            title = "User>"
+        elif role in {"assistant", "shell"}:
+            title = "Agent>"
+        elif role == "error":
+            title = "Error"
+        else:
+            title = ""
         if title and not merged_shell:
             self._lines.append(DisplayLine(role=role, text=title, kind="header"))
         lines = payload.splitlines() or [""]
@@ -200,7 +203,6 @@ class TUI:
                 "user": curses.color_pair(2),
                 "assistant": curses.color_pair(5) | curses.A_BOLD,
                 "shell": curses.color_pair(5) | curses.A_BOLD,
-                "status": curses.color_pair(4),
                 "error": curses.color_pair(6),
             }
             return mapping.get(line.role, curses.A_NORMAL)
@@ -209,26 +211,12 @@ class TUI:
         mapping = {
             "user": curses.color_pair(7),
             "assistant": curses.color_pair(7) | curses.A_DIM,
-            "status": curses.color_pair(4),
             "error": curses.color_pair(6),
             "spacer": curses.A_NORMAL,
         }
         return mapping.get(line.role, curses.A_NORMAL)
 
-    @staticmethod
-    def _title_for_role(role: str) -> str:
-        mapping = {
-            "assistant": "Agent>",
-            "shell": "Agent>",
-            "user": "User>",
-            "status": "Status",
-            "error": "Error",
-        }
-        return mapping.get(role, "")
-
-    def _should_merge_with_previous(self, role: str) -> bool:
-        if role != "shell":
-            return False
+    def _should_merge_with_previous(self) -> bool:
         for line in reversed(self._lines):
             if line.role == "spacer":
                 continue

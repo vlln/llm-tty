@@ -41,7 +41,7 @@ def run_session(
     seeded = 'tell "已就绪，请下达任务。"'
     context.append_assistant_text(seeded)
     ui.post_message("assistant", seeded)
-    ui.post_message("shell", format_tell_shell_output(seeded, current_prompt))
+    ui.post_message("shell", render_tell_output("已就绪，请下达任务。", current_prompt))
     pending_user_prompt = "已就绪，请下达任务。"
     queued_user_input = prompt.strip() if prompt.strip() else None
 
@@ -68,11 +68,12 @@ def run_session(
                 reply = complete_with_retry(client, context.build_messages())
                 if not reply.strip():
                     reply = 'tell "我没有得到可执行的下一步指令。请继续说明你希望我做什么。"'
-                if is_tell_message(reply):
+                tell_message = parse_tell_message(reply)
+                if tell_message is not None:
                     context.append_assistant_text(reply)
                     ui.post_message("assistant", reply)
-                    ui.post_message("shell", format_tell_shell_output(reply, current_prompt))
-                    pending_user_prompt = extract_tell_message(reply) or "Continue"
+                    ui.post_message("shell", render_tell_output(tell_message, current_prompt))
+                    pending_user_prompt = tell_message
                     break
 
                 context.append_assistant_text(reply)
@@ -135,19 +136,14 @@ def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, l
         return text, pending_echo_lines
 
     return "\n".join(text_lines[index:]), remaining_pending
-def is_tell_message(content: str) -> bool:
+def parse_tell_message(content: str) -> str | None:
     content = content.strip()
-    return content.startswith('tell "') and content.endswith('"')
-
-
-def extract_tell_message(content: str) -> str | None:
-    if not is_tell_message(content):
+    if not content.startswith('tell "') or not content.endswith('"'):
         return None
-    return content.strip()[6:-1]
+    return content[6:-1]
 
 
-def format_tell_shell_output(reply: str, prompt_line: str) -> str:
-    message = extract_tell_message(reply) or ""
+def render_tell_output(message: str, prompt_line: str) -> str:
     parts = [part for part in [message, prompt_line] if part]
     return "\n".join(parts)
 
