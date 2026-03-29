@@ -211,15 +211,23 @@ class TUI:
                     if not self._prompt:
                         continue
                     if byte in {0x0D, 0x0A}:
+                        self._append_tty_bytes((self._input_buffer + "\r\n").encode("utf-8"))
+                        os.write(stdout_fd, b"\r\n")
                         self._answers.put(self._input_buffer)
                         self._prompt = ""
                         self._input_buffer = ""
                         continue
                     if byte in {0x08, 0x7F}:
-                        self._input_buffer = self._input_buffer[:-1]
+                        if self._input_buffer:
+                            self._input_buffer = self._input_buffer[:-1]
+                            os.write(stdout_fd, b"\b \b")
                         continue
                     if 32 <= byte <= 126 or byte >= 128:
-                        self._input_buffer += bytes([byte]).decode("utf-8", errors="ignore")
+                        char = bytes([byte]).decode("utf-8", errors="ignore")
+                        if not char:
+                            continue
+                        self._input_buffer += char
+                        os.write(stdout_fd, bytes([byte]))
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             curses.reset_prog_mode()
@@ -250,6 +258,7 @@ class TUI:
         if not self._prompt:
             return
         if key in ("\n", "\r", curses.KEY_ENTER):
+            self._append_tty_bytes((self._input_buffer + "\r\n").encode("utf-8"))
             self._answers.put(self._input_buffer)
             self._prompt = ""
             self._input_buffer = ""
@@ -311,6 +320,12 @@ class TUI:
             return raw
         index = int(time.monotonic() * 8) % len(raw)
         return raw[index]
+
+    def _append_tty_bytes(self, data: bytes) -> None:
+        if not data:
+            return
+        with self.tty_log_path.open("ab") as fh:
+            fh.write(data)
 
 
 def display_width(text: str) -> int:
