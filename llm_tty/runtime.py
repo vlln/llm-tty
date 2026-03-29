@@ -46,6 +46,7 @@ def run_session(
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
     context.append_assistant_text(initial_tell)
     session_store.append_event("assistant.output", {"text": initial_tell})
+    session_store.append_event("tty.input", {"text": f"{initial_tell}\n", "raw_text": f"{initial_tell}\n"})
     answer = prompt.strip() or wait_for_initial_input(input_reader, session_store)
 
     try:

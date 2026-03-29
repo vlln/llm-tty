@@ -193,6 +193,7 @@ class TUI:
         tty.setraw(stdin_fd)
 
         try:
+            os.write(stdout_fd, b"\r\n")
             offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._poll_events()
