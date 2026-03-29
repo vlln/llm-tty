@@ -200,17 +200,18 @@ class TUI:
         rows = max(1, size.lines)
         cols = max(1, size.columns)
         overlay_lines: list[str] = []
-        if self._input_buffer is not None:
-            overlay_lines.extend(format_reply_buffer(self._input_buffer).split("\n"))
-        elif self._llm_active:
+        input_lines = format_reply_buffer(self._input_buffer).split("\n") if self._input_buffer is not None else []
+        if self._llm_active and self._input_buffer is None:
             frame = "|/-\\"[self._spinner_index % 4]
             self._spinner_index += 1
             overlay_lines.append(f"Thinking {frame}")
 
-        body_height = max(0, rows - len(overlay_lines))
+        body_height = max(0, rows - len(overlay_lines) - len(input_lines))
         visible_body = self._body_lines[-body_height:] if body_height else []
-        body_padding = [""] * max(0, body_height - len(visible_body))
-        screen_lines = visible_body + body_padding + overlay_lines
+        screen_lines = visible_body + input_lines
+        if len(screen_lines) < rows - len(overlay_lines):
+            screen_lines.extend([""] * ((rows - len(overlay_lines)) - len(screen_lines)))
+        screen_lines.extend(overlay_lines)
         if len(screen_lines) < rows:
             screen_lines.extend([""] * (rows - len(screen_lines)))
 
@@ -219,6 +220,7 @@ class TUI:
             rows,
             cols,
             input_buffer=self._input_buffer,
+            input_start_row=max(1, len(visible_body) + 1) if input_lines else None,
             show_cursor=show_cursor,
         )
         os.write(stdout_fd, payload.encode("utf-8"))
@@ -273,6 +275,7 @@ def build_screen_payload(
     cols: int,
     *,
     input_buffer: str | None,
+    input_start_row: int | None,
     show_cursor: bool,
 ) -> str:
     payload = ["\x1b[?25l"]
@@ -283,7 +286,7 @@ def build_screen_payload(
 
     if show_cursor and input_buffer is not None:
         input_lines = format_reply_buffer(input_buffer).split("\n")
-        cursor_row = rows
+        cursor_row = min(rows, (input_start_row or rows) + len(input_lines) - 1)
         cursor_col = min(cols, len(input_lines[-1]) + 1)
         payload.append(f"\x1b[{cursor_row};{cursor_col}H\x1b[?25h")
     elif show_cursor:
