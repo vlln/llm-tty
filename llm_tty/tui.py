@@ -1,26 +1,23 @@
 from __future__ import annotations
 
 import codecs
-import json
 import os
 import select
-import time
 import sys
 import termios
 import tty
-from pathlib import Path
+from queue import Empty, Queue
 
 from .tell_server import TellHub, TellRequest
 
 
 class TUI:
-    def __init__(self, session_id: str, events_path: Path, tell_hub: TellHub) -> None:
+    def __init__(self, session_id: str, event_queue: Queue[dict[str, object]], tell_hub: TellHub) -> None:
         self.session_id = session_id
-        self.events_path = events_path
+        self.event_queue = event_queue
         self._tell_hub = tell_hub
         self._request: TellRequest | None = None
         self._running = True
-        self._events_offset = 0
         self._reply_rendered_lines = 0
 
     def run(self) -> bool:
@@ -43,159 +40,97 @@ class TUI:
         try:
             while self._running:
                 self._poll_events(stdout_fd)
-                self._poll_tell_requests()
+                if self._request is None:
+                    self._request = self._tell_hub.next_request()
+                
                 if self._request is not None:
-                    self._flush_pending_events(stdout_fd)
+                    self._poll_events(stdout_fd)
                     self._read_reply(stdin_fd, stdout_fd)
                     tty.setraw(stdin_fd)
                     continue
+                
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
                 data = os.read(stdin_fd, 64)
-                if not data:
-                    continue
-                for byte in data:
-                    if byte == 0x03:
-                        raise KeyboardInterrupt
+                if b"\x03" in data:
+                    raise KeyboardInterrupt
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             os.write(stdout_fd, stream_boundary("end", self.session_id))
 
     def _poll_events(self, stdout_fd: int) -> None:
-        if not self.events_path.exists():
-            return
-        size = self.events_path.stat().st_size
-        if size < self._events_offset:
-            self._events_offset = 0
-        if size == self._events_offset:
-            return
-        with self.events_path.open("rb") as fh:
-            fh.seek(self._events_offset)
-            data = fh.read()
-            self._events_offset = size
-        for raw_line in data.splitlines():
-            if not raw_line.strip():
-                continue
-            self._apply_event(stdout_fd, json.loads(raw_line.decode("utf-8")))
-
-    def _poll_tell_requests(self) -> None:
-        if self._request is None:
-            self._request = self._tell_hub.next_request()
-
-    def _flush_pending_events(self, stdout_fd: int, quiet_window: float = 0.05, timeout: float = 0.2) -> None:
-        deadline = time.monotonic() + timeout
-        last_change = time.monotonic()
-        previous_offset = self._events_offset
-        while time.monotonic() < deadline:
-            self._poll_events(stdout_fd)
-            if self._events_offset != previous_offset:
-                previous_offset = self._events_offset
-                last_change = time.monotonic()
-                continue
-            if time.monotonic() - last_change >= quiet_window:
-                return
-            time.sleep(0.01)
+        while True:
+            try:
+                event = self.event_queue.get_nowait()
+                self._apply_event(stdout_fd, event)
+            except Empty:
+                break
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
-        event_type = str(event["type"])
+        event_type = str(event.get("type", ""))
         data = event.get("data", {})
         if not isinstance(data, dict):
             return
         if event_type == "session.ended":
             self._running = False
             return
-        if event_type == "runtime.error":
-            return
-        if event_type not in {"tty.input", "tty.output"}:
-            return
-        chunk = render_stream_event(event_type, data)
-        if chunk:
-            os.write(stdout_fd, chunk)
+        if event_type in {"tty.input", "tty.output"}:
+            text = str(data.get("raw_text") or "")
+            if not text:
+                return
+            if event_type == "tty.input":
+                text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
+            os.write(stdout_fd, text.encode("utf-8"))
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
         if self._request is None:
             return
-        reply = self._read_buffered_input(stdin_fd, stdout_fd)
-        self._tell_hub.submit_reply(self._request, reply)
-        self._request = None
-
-    def _read_buffered_input(self, stdin_fd: int, stdout_fd: int) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
-        self._reply_rendered_lines = reply_line_count(buffer)
-        tty.setraw(stdin_fd)
+        self._reply_rendered_lines = 0
         self._render_reply_buffer(stdout_fd, buffer)
         try:
-            while True:
+            while self._running:
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
                 data = os.read(stdin_fd, 64)
-                if not data:
-                    continue
                 for byte in data:
                     if byte == 0x03:
                         raise KeyboardInterrupt
                     if byte == 0x0D:
                         self._clear_reply_buffer(stdout_fd)
-                        return buffer
+                        self._tell_hub.submit_reply(self._request, buffer)
+                        self._request = None
+                        return
                     if byte == 0x0A:
                         buffer += "\n"
                         self._render_reply_buffer(stdout_fd, buffer)
-                        continue
-                    if byte in {0x08, 0x7F}:
+                    elif byte in {0x08, 0x7F}:
                         if buffer:
                             buffer = buffer[:-1]
                             self._render_reply_buffer(stdout_fd, buffer)
-                        continue
-                    if byte < 0x20:
-                        continue
-                    chunk = decoder.decode(bytes([byte]), final=False)
-                    if not chunk:
-                        continue
-                    buffer += chunk
-                    self._render_reply_buffer(stdout_fd, buffer)
+                    elif byte >= 0x20:
+                        chunk = decoder.decode(bytes([byte]), final=False)
+                        if chunk:
+                            buffer += chunk
+                            self._render_reply_buffer(stdout_fd, buffer)
         finally:
             decoder.decode(b"", final=True)
-            self._reply_rendered_lines = 0
 
     def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
-        self._reply_rendered_lines = self._write_reply_buffer(stdout_fd, text, self._reply_rendered_lines)
-
-    def _write_reply_buffer(self, stdout_fd: int, text: str, previous_lines: int) -> int:
-        current_lines = reply_line_count(text)
-        payload = f"{reset_reply_block(previous_lines)}{format_reply_buffer(text)}"
-        os.write(stdout_fd, payload.encode("utf-8"))
-        return current_lines
+        lines = text.split("\n")
+        current_lines = len(lines)
+        reset = reset_reply_block(self._reply_rendered_lines)
+        formatted = "\n".join(f"> {lines[0]}" if i == 0 else f"  {line}" for i, line in enumerate(lines))
+        os.write(stdout_fd, f"{reset}{formatted}".encode("utf-8"))
+        self._reply_rendered_lines = current_lines
 
     def _clear_reply_buffer(self, stdout_fd: int) -> None:
         payload = reset_reply_block(self._reply_rendered_lines)
         self._reply_rendered_lines = 0
         os.write(stdout_fd, payload.encode("utf-8"))
-
-def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
-    text = str(data.get("raw_text") or "")
-    if not text:
-        return b""
-    if event_type == "tty.input":
-        text = render_visible_input(text)
-    return text.encode("utf-8")
-
-
-def render_visible_input(text: str) -> str:
-    return text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
-
-
-def format_reply_buffer(text: str) -> str:
-    lines = text.split("\n")
-    if not lines:
-        return "> "
-    return "\n".join(f"> {lines[0]}" if index == 0 else f"  {line}" for index, line in enumerate(lines))
-
-
-def reply_line_count(text: str) -> int:
-    return len(text.split("\n"))
 
 
 def reset_reply_block(line_count: int) -> str:

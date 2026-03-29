@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from queue import Queue
 
 
 def generate_session_id() -> str:
@@ -18,16 +19,12 @@ class SessionStore:
         self.context_path = self.trajectory_dir / "context.jsonl"
         self.events_path.touch()
         self.context_path.touch()
+        self.event_queue: Queue[dict[str, object]] = Queue()
 
     def append_event(self, event_type: str, data: dict[str, object]) -> None:
-        self._append_jsonl(
-            self.events_path,
-            {
-                "ts": self._timestamp(),
-                "type": event_type,
-                "data": data,
-            },
-        )
+        event = {"ts": self._timestamp(), "type": event_type, "data": data}
+        self._append_jsonl(self.events_path, event)
+        self.event_queue.put(event)
 
     def append_context(self, role: str, content: str) -> None:
         self._append_jsonl(self.context_path, self._context_record(role, content))

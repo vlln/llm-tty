@@ -24,7 +24,7 @@ def main() -> int:
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
 
-    ui = TUI(session_id=session_id, events_path=session_store.events_path, tell_hub=tell_hub)
+    ui = TUI(session_id=session_id, event_queue=session_store.event_queue, tell_hub=tell_hub)
     holder: dict[str, int] = {"exit_code": 1}
     error_holder: dict[str, BaseException] = {}
 

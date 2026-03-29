@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
 import pty
 import re
@@ -8,8 +7,8 @@ import select
 import signal
 import termios
 import time
+from dataclasses import dataclass
 from typing import Callable
-
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
@@ -46,12 +45,13 @@ class PTYBridge:
         pid, master_fd = pty.fork()
         if pid == 0:
             attrs = termios.tcgetattr(0)
-            attrs[3] &= ~termios.ECHO
+            attrs[3] &= ~termios.ECHO  # 从 Slave 层面关闭本机回显，减少噪声
             termios.tcsetattr(0, termios.TCSANOW, attrs)
             child_env = os.environ.copy()
             child_env.update(self.env)
             child_env["TERM"] = child_env.get("TERM", "xterm-256color")
             os.execvpe(self.command[0], self.command, child_env)
+        
         self.pid = pid
         self.master_fd = master_fd
         os.set_blocking(master_fd, False)
@@ -60,36 +60,52 @@ class PTYBridge:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
 
-        text_chunks: list[str] = []
+        buffer = bytearray()
         deadline = time.monotonic() + self.max_frame_ms / 1000
+        is_first_chunk = True
 
         while True:
-            if time.monotonic() >= deadline:
-                return Frame(text="".join(text_chunks), reason="idle")
-            timeout = min(self.idle_timeout_ms / 1000, deadline - time.monotonic())
+            now = time.monotonic()
+            if now >= deadline:
+                return Frame(text=self._normalize(buffer), reason="idle")
+
+            timeout = min(self.idle_timeout_ms / 1000, deadline - now)
             readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
+
             if readable:
                 try:
                     chunk = os.read(self.master_fd, 4096)
                 except OSError:
-                    return Frame(text="".join(text_chunks), reason="eof")
+                    return Frame(text=self._normalize(buffer), reason="eof")
+
                 if not chunk:
-                    return Frame(text="".join(text_chunks), reason="eof")
-                chunk = self._strip_submit_echo(chunk)
+                    return Frame(text=self._normalize(buffer), reason="eof")
+
+                # 只在发送命令后的第一个数据包去剔除命令本身的Echo回显
+                if is_first_chunk and self._pending_submit_echo:
+                    self._pending_submit_echo = False
+                    chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
+
+                is_first_chunk = False
+
                 if not chunk:
                     continue
-                normalized = self._normalize(chunk.decode("utf-8", errors="replace"))
+
                 self._record_event("tty.output", chunk)
-                text_chunks.append(normalized)
-                text = "".join(text_chunks)
+                buffer.extend(chunk)
+
+                # 全量 Buffer 归一化：防御由于 IO 截断导致的 ANSI 字符半切割漏网问题
+                text = self._normalize(buffer)
                 boundary = boundary_checker(text) if boundary_checker is not None else ""
                 if boundary:
                     return Frame(text=text, reason="boundary", boundary=boundary)
                 continue
-            if text_chunks:
-                return Frame(text="".join(text_chunks), reason="idle")
+
+            if buffer:
+                return Frame(text=self._normalize(buffer), reason="idle")
+            
             if self._process_exited():
-                return Frame(text="".join(text_chunks), reason="eof")
+                return Frame(text=self._normalize(buffer), reason="eof")
 
     def send_text(self, text: str) -> None:
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
@@ -133,41 +149,28 @@ class PTYBridge:
         self.exit_status = self._decode_status(status)
         return True
 
-    def _normalize(self, text: str) -> str:
+    def _normalize(self, buffer: bytearray) -> str:
+        text = buffer.decode("utf-8", errors="replace")
         text = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
-
-    def _display_input(self, chunk: bytes) -> bytes:
-        text = chunk.decode("utf-8", errors="replace")
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        text = text.replace("\n", "\r\n")
-        return text.encode("utf-8")
-
-    def _strip_submit_echo(self, chunk: bytes) -> bytes:
-        if not self._pending_submit_echo:
-            return chunk
-        self._pending_submit_echo = False
-        return SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
 
     def _send(self, data: bytes, submit: bool) -> None:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         if not data:
             return
+        
         self._pending_submit_echo = submit
-        self._record_event("tty.input", data, display_chunk=self._display_input(data))
+        
+        # 将发向 master 的字符转化为人类终端直观换行格式用于显示
+        display_text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+        self._record_event("tty.input", data, display_chunk=display_text.encode("utf-8"))
+        
         os.write(self.master_fd, data)
 
-    def _record_event(
-        self,
-        event_type: str,
-        chunk: bytes,
-        display_chunk: bytes | None = None,
-    ) -> None:
-        if self.event_writer is None:
-            return
-        if not chunk:
+    def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
+        if self.event_writer is None or not chunk:
             return
         raw_text = (display_chunk if display_chunk is not None else chunk).decode("utf-8", errors="replace")
         self.event_writer(event_type, {"raw_text": raw_text})

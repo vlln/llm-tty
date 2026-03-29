@@ -5,7 +5,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Empty, Queue
 import socket
-from threading import Event, Lock, Thread
+from threading import Event, Thread
 from urllib.parse import parse_qs
 
 
@@ -19,12 +19,11 @@ class TellRequest:
 class TellHub:
     def __init__(self) -> None:
         self._requests: Queue[TellRequest] = Queue()
-        self._lock = Lock()
 
     def request_reply(self, message: str) -> str:
         request = TellRequest(message=message, done=Event())
         self._requests.put(request)
-        request.done.wait()
+        request.done.wait()  # Event自带线程安全等待，阻塞直到 set()
         return request.response
 
     def next_request(self) -> TellRequest | None:
@@ -34,26 +33,29 @@ class TellHub:
             return None
 
     def submit_reply(self, request: TellRequest, reply: str) -> None:
-        with self._lock:
-            request.response = reply
-            request.done.set()
+        # 无锁化设计：引用赋值与 Event 触发天生具有 happens-before 的内存安全
+        request.response = reply
+        request.done.set()
+
 
 class TellServer:
-    def __init__(self, hub: TellHub, port: int = 9595) -> None:
+    def __init__(self, hub: TellHub, port: int = 0) -> None:
         self.hub = hub
-        self.port = port
         self._servers: list[ThreadingHTTPServer] = []
         self._threads: list[Thread] = []
         handler = self._build_handler()
 
+        # 端口设为 0，由操作系统自动分配一个随机可用端口，彻底解决并发部署时的端口冲突问题
         primary = ThreadingHTTPServer(("127.0.0.1", port), handler)
         self.port = primary.server_address[1]
         self._servers.append(primary)
+        
         if socket.has_ipv6:
             try:
                 class IPv6Server(ThreadingHTTPServer):
                     address_family = socket.AF_INET6
 
+                # 强行绑定由 IPv4 Server 探索出来的同一个可用端口
                 self._servers.append(IPv6Server(("::1", self.port), handler))
             except OSError:
                 pass
