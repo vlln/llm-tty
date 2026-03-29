@@ -22,6 +22,7 @@
 - `stream`：只消费事件流里的 `tty.*`，不再是对话消息投影
 - runtime 不再直接调用 TUI；运行状态改为事件里的 `phase.changed`
 - TUI 改为只 tail `events.jsonl`，并通过独立输入队列向 runtime 提交用户回复
+- `tty.input` 现已收敛为“一次已提交输入的可见文本”；不再记录提交换行，也不再依赖 input echo 剥离
 
 ## 验证
 
