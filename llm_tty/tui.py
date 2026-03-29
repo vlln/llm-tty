@@ -213,14 +213,22 @@ class TUI:
         if len(screen_lines) < rows:
             screen_lines.extend([""] * (rows - len(screen_lines)))
 
-        payload = build_screen_payload(
-            screen_lines,
-            rows,
-            cols,
-            input_buffer=self._input_buffer,
-            show_cursor=show_cursor,
-        )
-        os.write(stdout_fd, payload.encode("utf-8"))
+        payload = ["\x1b[?25l", "\x1b[H"]
+        for index, line in enumerate(screen_lines[:rows]):
+            payload.append(truncate_for_display(line, cols))
+            payload.append("\x1b[K")
+            if index < rows - 1:
+                payload.append("\n")
+
+        if show_cursor and self._input_buffer is not None:
+            input_lines = format_reply_buffer(self._input_buffer).split("\n")
+            cursor_row = max(1, rows - len(input_lines) + len(input_lines) - 1)
+            cursor_col = min(cols, len(input_lines[-1]) + 1)
+            payload.append(f"\x1b[{cursor_row};{cursor_col}H\x1b[?25h")
+        elif show_cursor:
+            payload.append("\x1b[?25h")
+
+        os.write(stdout_fd, "".join(payload).encode("utf-8"))
         self._dirty = False
 
 
@@ -264,30 +272,6 @@ def truncate_for_display(text: str, width: int) -> str:
     if width <= 0:
         return ""
     return text[:width]
-
-
-def build_screen_payload(
-    screen_lines: list[str],
-    rows: int,
-    cols: int,
-    *,
-    input_buffer: str | None,
-    show_cursor: bool,
-) -> str:
-    payload = ["\x1b[?25l"]
-    for index, line in enumerate(screen_lines[:rows], start=1):
-        payload.append(f"\x1b[{index};1H")
-        payload.append(truncate_for_display(line, cols))
-        payload.append("\x1b[K")
-
-    if show_cursor and input_buffer is not None:
-        input_lines = format_reply_buffer(input_buffer).split("\n")
-        cursor_row = max(1, rows - len(input_lines) + len(input_lines) - 1)
-        cursor_col = min(cols, len(input_lines[-1]) + 1)
-        payload.append(f"\x1b[{cursor_row};{cursor_col}H\x1b[?25h")
-    elif show_cursor:
-        payload.append("\x1b[?25h")
-    return "".join(payload)
 
 
 def stream_boundary(kind: str, session_id: str) -> str:
