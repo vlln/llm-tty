@@ -10,7 +10,7 @@ import termios
 import tty
 from pathlib import Path
 
-from .tell_server import TellHub
+from .tell_server import TellHub, TellRequest
 
 
 class TUI:
@@ -18,7 +18,7 @@ class TUI:
         self.session_id = session_id
         self.events_path = events_path
         self._tell_hub = tell_hub
-        self._prompt = ""
+        self._request: TellRequest | None = None
         self._running = True
         self._events_offset = 0
         self._reply_rendered_lines = 0
@@ -44,7 +44,7 @@ class TUI:
             while self._running:
                 self._poll_events(stdout_fd)
                 self._poll_tell_requests()
-                if self._prompt:
+                if self._request is not None:
                     self._flush_pending_events(stdout_fd)
                     self._read_reply(stdin_fd, stdout_fd)
                     tty.setraw(stdin_fd)
@@ -80,10 +80,8 @@ class TUI:
             self._apply_event(stdout_fd, json.loads(raw_line.decode("utf-8")))
 
     def _poll_tell_requests(self) -> None:
-        request = self._tell_hub.next_request()
-        if request is None:
-            return
-        self._prompt = request.message
+        if self._request is None:
+            self._request = self._tell_hub.next_request()
 
     def _flush_pending_events(self, stdout_fd: int, quiet_window: float = 0.05, timeout: float = 0.2) -> None:
         deadline = time.monotonic() + timeout
@@ -116,9 +114,11 @@ class TUI:
             os.write(stdout_fd, chunk)
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
+        if self._request is None:
+            return
         reply = self._read_buffered_input(stdin_fd, stdout_fd)
-        self._tell_hub.submit_reply(reply)
-        self._prompt = ""
+        self._tell_hub.submit_reply(self._request, reply)
+        self._request = None
 
     def _read_buffered_input(self, stdin_fd: int, stdout_fd: int) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()

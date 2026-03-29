@@ -19,7 +19,6 @@ class TellRequest:
 class TellHub:
     def __init__(self) -> None:
         self._requests: Queue[TellRequest] = Queue()
-        self._current: TellRequest | None = None
         self._lock = Lock()
 
     def request_reply(self, message: str) -> str:
@@ -29,21 +28,15 @@ class TellHub:
         return request.response
 
     def next_request(self) -> TellRequest | None:
-        if self._current is not None:
-            return self._current
         try:
-            self._current = self._requests.get_nowait()
+            return self._requests.get_nowait()
         except Empty:
             return None
-        return self._current
 
-    def submit_reply(self, reply: str) -> None:
+    def submit_reply(self, request: TellRequest, reply: str) -> None:
         with self._lock:
-            if self._current is None:
-                return
-            self._current.response = reply
-            self._current.done.set()
-            self._current = None
+            request.response = reply
+            request.done.set()
 
 class TellServer:
     def __init__(self, hub: TellHub, port: int = 9595) -> None:

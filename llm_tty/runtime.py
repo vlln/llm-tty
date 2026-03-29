@@ -56,18 +56,15 @@ def run_session(
             expect_prompt=True,
         )
         current_prompt = turn.prompt
-        if turn.output.strip():
-            context.append("user", turn.output)
+        append_turn_output(context, turn.output)
         if turn.exit_code is not None:
-            session_store.append_event("session.ended", {"exit_code": turn.exit_code})
-            return turn.exit_code
+            return finish_session(session_store, turn.exit_code)
         answer = ""
 
     try:
         if answer:
             if answer == "/exit":
-                session_store.append_event("session.ended", {"exit_code": 0})
-                return 0
+                return finish_session(session_store, 0)
             context.append("user", f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
@@ -75,8 +72,7 @@ def run_session(
                 reply = complete(client, context)
             except RuntimeError as exc:
                 session_store.append_event("runtime.error", {"text": str(exc)})
-                session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
-                return 1
+                return finish_session(session_store, 1, error=str(exc))
             context.append("assistant", reply)
             control = control_bytes(reply)
             if control is not None:
@@ -92,11 +88,9 @@ def run_session(
                 expect_prompt=wait_for_prompt,
             )
             current_prompt = turn.prompt
-            if turn.output.strip():
-                context.append("user", turn.output)
+            append_turn_output(context, turn.output)
             if turn.exit_code is not None:
-                session_store.append_event("session.ended", {"exit_code": turn.exit_code})
-                return turn.exit_code
+                return finish_session(session_store, turn.exit_code)
     finally:
         bridge.terminate()
         bridge.close()
@@ -117,6 +111,19 @@ def complete(client: LLMClient, context: ContextManager) -> str:
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
+
+
+def append_turn_output(context: ContextManager, output: str) -> None:
+    if output.strip():
+        context.append("user", output)
+
+
+def finish_session(session_store: SessionStore, exit_code: int, error: str | None = None) -> int:
+    data: dict[str, object] = {"exit_code": exit_code}
+    if error is not None:
+        data["error"] = error
+    session_store.append_event("session.ended", data)
+    return exit_code
 
 
 def control_bytes(reply: str) -> bytes | None:
