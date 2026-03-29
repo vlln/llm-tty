@@ -286,7 +286,7 @@ class TUI:
         merged_shell = role == "shell" and self._should_merge_with_previous()
         if merged_shell:
             self._trim_trailing_spacer()
-        title = "Agent>" if role in {"assistant", "shell"} else "System>" if role == "system" else "Error" if role == "error" else ""
+        title = "Agent>" if role in {"assistant", "shell", "system"} else "Error" if role == "error" else ""
         if title and not merged_shell:
             self._lines.append((role, "header", title))
         lines = payload.splitlines() or [""]
