@@ -1,6 +1,6 @@
 import unittest
 
-from llm_tty.tui import clear_reply_lines, count_reply_lines, format_reply_buffer
+from llm_tty.tui import clear_reply_lines, count_reply_lines, format_reply_buffer, rewind_reply_block
 
 
 class FormatReplyBufferTest(unittest.TestCase):
@@ -21,6 +21,10 @@ class FormatReplyBufferTest(unittest.TestCase):
             clear_reply_lines(3),
             "\r\x1b[2K\n\r\x1b[2K\n\r\x1b[2K\x1b[1G",
         )
+
+    def test_rewind_reply_block_stays_within_reply_region(self) -> None:
+        self.assertEqual(rewind_reply_block(1), "\r")
+        self.assertEqual(rewind_reply_block(3), "\r\x1b[2A\r")
 
 
 if __name__ == "__main__":

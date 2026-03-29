@@ -155,9 +155,9 @@ class TUI:
     ) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
-        self._reply_rendered_lines = 0
+        self._reply_rendered_lines = count_reply_lines(buffer)
         tty.setraw(stdin_fd)
-        prefix = b"\n\x1b[s" if leading_newline else b"\x1b[s"
+        prefix = b"\n" if leading_newline else b""
         os.write(stdout_fd, prefix)
         self._render_reply_buffer(stdout_fd, buffer)
         try:
@@ -198,12 +198,18 @@ class TUI:
             self._reply_rendered_lines = 0
 
     def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
-        payload = f"\x1b[u{clear_reply_lines(self._reply_rendered_lines)}{format_reply_buffer(text)}"
-        self._reply_rendered_lines = count_reply_lines(text)
+        current_lines = count_reply_lines(text)
+        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
+        if self._reply_rendered_lines > 1:
+            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
+        payload += format_reply_buffer(text)
+        self._reply_rendered_lines = current_lines
         os.write(stdout_fd, payload.encode("utf-8"))
 
     def _clear_reply_buffer(self, stdout_fd: int) -> None:
-        payload = f"\x1b[u{clear_reply_lines(self._reply_rendered_lines)}"
+        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
+        if self._reply_rendered_lines > 1:
+            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
         self._reply_rendered_lines = 0
         os.write(stdout_fd, payload.encode("utf-8"))
 
@@ -277,6 +283,12 @@ def clear_reply_lines(line_count: int) -> str:
             parts.append("\n")
     parts.append("\x1b[1G")
     return "".join(parts)
+
+
+def rewind_reply_block(line_count: int) -> str:
+    if line_count <= 1:
+        return "\r"
+    return f"\r\x1b[{line_count - 1}A\r"
 
 
 def stream_boundary(kind: str, session_id: str) -> bytes:
