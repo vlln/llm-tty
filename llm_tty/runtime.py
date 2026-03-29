@@ -7,7 +7,7 @@ from .context import ContextManager
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
-from .shell_layer import apply_shell_layer, consume_shell_frame, resolve_target
+from .shell_layer import apply_shell_layer, detect_initial_prompt, read_turn, resolve_target
 from .tell_server import TellHub, TellServer
 
 
@@ -41,23 +41,24 @@ def run_session(
     )
     bridge.start()
     startup = bridge.read_frame().text
-    current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
+    current_prompt = detect_initial_prompt(target.shell, startup)
     if prompt.strip():
         answer = prompt.strip()
     else:
         context.append_assistant_text(initial_tell)
         bridge.send_text(initial_tell)
-        initial_output, current_prompt, exit_code = read_turn(
+        turn = read_turn(
             bridge,
-            current_prompt,
             target.shell,
-            wait_for_prompt=True,
+            current_prompt,
+            expect_prompt=True,
         )
-        if initial_output.strip():
-            context.append_user_text(initial_output)
-        if exit_code is not None:
-            session_store.append_event("session.ended", {"exit_code": exit_code})
-            return exit_code
+        current_prompt = turn.prompt
+        if turn.output.strip():
+            context.append_user_text(turn.output)
+        if turn.exit_code is not None:
+            session_store.append_event("session.ended", {"exit_code": turn.exit_code})
+            return turn.exit_code
         answer = ""
 
     try:
@@ -82,17 +83,18 @@ def run_session(
             else:
                 bridge.send_text(reply)
                 wait_for_prompt = False
-            shell_output, current_prompt, exit_code = read_turn(
+            turn = read_turn(
                 bridge,
-                current_prompt,
                 target.shell,
-                wait_for_prompt,
+                current_prompt,
+                expect_prompt=wait_for_prompt,
             )
-            if shell_output.strip():
-                context.append_user_text(shell_output)
-            if exit_code is not None:
-                session_store.append_event("session.ended", {"exit_code": exit_code})
-                return exit_code
+            current_prompt = turn.prompt
+            if turn.output.strip():
+                context.append_user_text(turn.output)
+            if turn.exit_code is not None:
+                session_store.append_event("session.ended", {"exit_code": turn.exit_code})
+                return turn.exit_code
     finally:
         bridge.terminate()
         bridge.close()
@@ -113,38 +115,6 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-
-
-def read_turn(
-    bridge: PTYBridge,
-    current_prompt: str,
-    shell: object | None,
-    wait_for_prompt: bool = False,
-) -> tuple[str, str, int | None]:
-    chunks: list[str] = []
-
-    while True:
-        frame = bridge.read_frame()
-        text = frame.text
-        prompt = ""
-        if shell is not None:
-            text, prompt = consume_shell_frame(shell, frame)
-            current_prompt = prompt or current_prompt
-        if text:
-            chunks.append(text)
-            if shell is not None and prompt:
-                break
-        if frame.reason == "eof":
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
-        if frame.reason == "idle":
-            if shell is not None and not prompt:
-                if wait_for_prompt:
-                    continue
-                if not any(part.strip() for part in chunks):
-                    continue
-            break
-    return "\n".join(part for part in chunks if part.strip()), current_prompt, None
-
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 

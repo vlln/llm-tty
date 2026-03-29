@@ -16,12 +16,14 @@
 - `shell layer`
   - 可选增强层
   - 只在支持的 shell 上启用少量启发式
-  - 目前只做 prompt 检测与 echo 剥离
+  - 负责 shell 相关的强边界检测，例如 prompt
 
 这意味着：
 
 - 默认 `bash` 会启用 shell layer
 - `python -q`、`sqlite3` 等其他程序只走 tty core
+- tty core 只按 `idle/EOF` 切帧
+- shell layer 如果检测到 prompt 之类的硬标志，会把它提升成一次命令轮次结束
 
 ## tell
 
