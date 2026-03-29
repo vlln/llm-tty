@@ -4,6 +4,7 @@ import codecs
 import json
 import os
 import select
+import time
 import sys
 import termios
 import tty
@@ -47,6 +48,7 @@ class TUI:
                 self._poll_events(stdout_fd)
                 self._poll_tell_requests()
                 if self._prompt:
+                    self._flush_pending_events(stdout_fd)
                     self._clear_status(stdout_fd)
                     self._read_reply(stdin_fd, stdout_fd, saved_mode)
                     tty.setraw(stdin_fd)
@@ -89,6 +91,20 @@ class TUI:
         if request is None:
             return
         self._prompt = request.message
+
+    def _flush_pending_events(self, stdout_fd: int, quiet_window: float = 0.05, timeout: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        last_change = time.monotonic()
+        previous_offset = self._events_offset
+        while time.monotonic() < deadline:
+            self._poll_events(stdout_fd)
+            if self._events_offset != previous_offset:
+                previous_offset = self._events_offset
+                last_change = time.monotonic()
+                continue
+            if time.monotonic() - last_change >= quiet_window:
+                return
+            time.sleep(0.01)
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type = str(event["type"])
