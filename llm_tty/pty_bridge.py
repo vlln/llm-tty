@@ -13,6 +13,7 @@ from typing import Callable
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
+SUBMIT_ECHO_PREFIX_RE = re.compile(br"^(?:\x1b\[\?2004l)?\r(?:\r\n|\n)")
 
 
 @dataclass
@@ -39,6 +40,7 @@ class PTYBridge:
         self.pid: int | None = None
         self.master_fd: int | None = None
         self.exit_status: int | None = None
+        self._pending_submit_echo = False
 
     def start(self) -> None:
         pid, master_fd = pty.fork()
@@ -77,6 +79,9 @@ class PTYBridge:
                 if not chunk:
                     raw_text = self._decode_raw(chunks)
                     return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
+                chunk = self._strip_submit_echo(chunk)
+                if not chunk:
+                    continue
                 normalized = self._normalize(chunk.decode("utf-8", errors="replace"))
                 self._record_event("tty.output", chunk, normalized_text=normalized)
                 chunks.append(chunk)
@@ -93,6 +98,7 @@ class PTYBridge:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
+        self._pending_submit_echo = payload.endswith(b"\n")
         self._record_event("tty.input", payload, display_chunk=self._display_input(payload))
         os.write(self.master_fd, payload)
 
@@ -100,6 +106,7 @@ class PTYBridge:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         if data:
+            self._pending_submit_echo = False
             self._record_event("tty.input", data, display_chunk=self._display_input(data))
             os.write(self.master_fd, data)
 
@@ -151,6 +158,12 @@ class PTYBridge:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         text = text.replace("\n", "\r\n")
         return text.encode("utf-8")
+
+    def _strip_submit_echo(self, chunk: bytes) -> bytes:
+        if not self._pending_submit_echo:
+            return chunk
+        self._pending_submit_echo = False
+        return SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
 
     def _record_event(
         self,

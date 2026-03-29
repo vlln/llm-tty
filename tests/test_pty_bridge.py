@@ -20,6 +20,23 @@ class PTYBridgeTest(unittest.TestCase):
         self.assertEqual(data["raw_text"], "exit()\r\n")
         self.assertEqual(data["text"], "exit()\n")
 
+    def test_strip_submit_echo_removes_leading_terminal_newline_once(self) -> None:
+        bridge = PTYBridge(command=["/bin/sh"])
+        bridge._pending_submit_echo = True
+
+        stripped = bridge._strip_submit_echo(b"\x1b[?2004l\r\r\nresult\r\n")
+
+        self.assertEqual(stripped, b"result\r\n")
+        self.assertFalse(bridge._pending_submit_echo)
+
+    def test_strip_submit_echo_is_not_used_for_control_bytes(self) -> None:
+        bridge = PTYBridge(command=["/bin/sh"])
+        bridge._pending_submit_echo = False
+
+        stripped = bridge._strip_submit_echo(b"\x03")
+
+        self.assertEqual(stripped, b"\x03")
+
 
 if __name__ == "__main__":
     unittest.main()
