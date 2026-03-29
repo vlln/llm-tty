@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import codecs
 import curses
+import json
 import os
 import queue
 import select
@@ -14,10 +16,18 @@ import unicodedata
 from pathlib import Path
 
 
+OWNER_LABELS = {
+    "assistant": "LLM",
+    "user": "USR",
+    "tty": "TTY",
+    "error": "ERR",
+}
+
+
 class TUI:
-    def __init__(self, session_id: str, tty_log_path: Path) -> None:
+    def __init__(self, session_id: str, stream_path: Path) -> None:
         self.session_id = session_id
-        self.tty_log_path = tty_log_path
+        self.stream_path = stream_path
         self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
         self._answers: "queue.Queue[str]" = queue.Queue()
         self._lines: list[tuple[str, str, str]] = []
@@ -188,7 +198,8 @@ class TUI:
         stdout_fd = sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
         input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        rendered_offset = 0
+        offset = 0
+        line_start = True
 
         curses.def_prog_mode()
         curses.endwin()
@@ -196,10 +207,10 @@ class TUI:
 
         try:
             os.write(stdout_fd, b"\x1b[2J\x1b[H")
-            rendered_offset = self._flush_stream_log(stdout_fd, rendered_offset)
+            offset, line_start = self._flush_stream_events(stdout_fd, offset, line_start)
             while self._running and self._display_mode == "stream":
                 self._drain_events()
-                rendered_offset = self._flush_stream_log(stdout_fd, rendered_offset)
+                offset, line_start = self._flush_stream_events(stdout_fd, offset, line_start)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -214,8 +225,7 @@ class TUI:
                         continue
                     if byte in {0x0D, 0x0A}:
                         answer = self._input_buffer
-                        self._append_stream_bytes((answer + "\r\n").encode("utf-8"))
-                        os.write(stdout_fd, b"\r\n")
+                        self._append_stream_event("user", f"{answer}\r\n".encode("utf-8"))
                         self._answers.put(answer)
                         self._prompt = ""
                         self._input_buffer = ""
@@ -224,9 +234,7 @@ class TUI:
                     if byte in {0x08, 0x7F}:
                         if self._input_buffer:
                             self._input_buffer = self._input_buffer[:-1]
-                            os.write(stdout_fd, b"\b \b")
                         continue
-                    os.write(stdout_fd, bytes([byte]))
                     char = input_decoder.decode(bytes([byte]), final=False)
                     if char:
                         self._input_buffer += char
@@ -238,20 +246,37 @@ class TUI:
             stdscr.erase()
             stdscr.refresh()
 
-    def _flush_stream_log(self, stdout_fd: int, offset: int) -> int:
-        if not self.tty_log_path.exists():
-            return offset
-        size = self.tty_log_path.stat().st_size
+    def _flush_stream_events(self, stdout_fd: int, offset: int, line_start: bool) -> tuple[int, bool]:
+        if not self.stream_path.exists():
+            return offset, line_start
+        size = self.stream_path.stat().st_size
         if size < offset:
             offset = 0
         if size == offset:
-            return offset
-        with self.tty_log_path.open("rb") as fh:
+            return offset, line_start
+        with self.stream_path.open("rb") as fh:
             fh.seek(offset)
-            chunk = fh.read()
-        if chunk:
-            os.write(stdout_fd, chunk)
-        return size
+            raw = fh.read()
+        offset = size
+        for line in raw.splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line.decode("utf-8"))
+            owner = record["owner"]
+            data = base64.b64decode(record["data"])
+            line_start = self._write_stream_event(stdout_fd, owner, data, line_start)
+        return offset, line_start
+
+    def _write_stream_event(self, stdout_fd: int, owner: str, data: bytes, line_start: bool) -> bool:
+        prefix = f"{OWNER_LABELS.get(owner, owner[:3].upper()):>3} │ ".encode("utf-8")
+        for byte in data:
+            if line_start:
+                os.write(stdout_fd, prefix)
+                line_start = False
+            os.write(stdout_fd, bytes([byte]))
+            if byte == 0x0A:
+                line_start = True
+        return line_start
 
     def _handle_dialog_key(self, key: object) -> None:
         if key == "\x0f":
@@ -260,8 +285,9 @@ class TUI:
         if not self._prompt:
             return
         if key in ("\n", "\r", curses.KEY_ENTER):
-            self._answers.put(self._input_buffer)
-            self._append_stream_bytes((self._input_buffer + "\r\n").encode("utf-8"))
+            answer = self._input_buffer
+            self._answers.put(answer)
+            self._append_stream_event("user", f"{answer}\r\n".encode("utf-8"))
             self._prompt = ""
             self._input_buffer = ""
             return
@@ -297,6 +323,16 @@ class TUI:
                 self._lines.append((role, "body", line))
         self._lines.append(("spacer", "spacer", ""))
 
+    def _append_stream_event(self, owner: str, data: bytes) -> None:
+        if not data:
+            return
+        record = {
+            "owner": owner,
+            "data": base64.b64encode(data).decode("ascii"),
+        }
+        with self.stream_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
     def _should_merge_with_previous(self) -> bool:
         for role, _, _ in reversed(self._lines):
             if role == "spacer":
@@ -322,12 +358,6 @@ class TUI:
             return raw
         index = int(time.monotonic() * 8) % len(raw)
         return raw[index]
-
-    def _append_stream_bytes(self, data: bytes) -> None:
-        if not data:
-            return
-        with self.tty_log_path.open("ab") as fh:
-            fh.write(data)
 
 
 def display_width(text: str) -> int:

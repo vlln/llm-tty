@@ -26,7 +26,7 @@ def main() -> int:
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
 
-    ui = TUI(session_id=session_id, tty_log_path=session_store.tty_log_path)
+    ui = TUI(session_id=session_id, stream_path=session_store.stream_path)
     holder: dict[str, int] = {"exit_code": 1}
     error_holder: dict[str, BaseException] = {}
 

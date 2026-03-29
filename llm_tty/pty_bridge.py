@@ -8,6 +8,7 @@ import re
 import select
 import signal
 import time
+from typing import Callable
 
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -26,12 +27,14 @@ class PTYBridge:
         command: list[str],
         env: dict[str, str] | None = None,
         tty_log_path: Path | None = None,
+        stream_writer: Callable[[str, bytes], None] | None = None,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
     ) -> None:
         self.command = command
         self.env = env or {}
         self.tty_log_path = tty_log_path
+        self.stream_writer = stream_writer
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
         self.pid: int | None = None
@@ -69,6 +72,7 @@ class PTYBridge:
                 if not chunk:
                     return Frame(text=self._decode(chunks), reason="eof")
                 self._append_tty_log(chunk)
+                self._append_stream_event("tty", chunk)
                 chunks.append(chunk)
                 continue
             if chunks:
@@ -127,6 +131,11 @@ class PTYBridge:
             return
         with self.tty_log_path.open("ab") as fh:
             fh.write(chunk)
+
+    def _append_stream_event(self, owner: str, chunk: bytes) -> None:
+        if self.stream_writer is None:
+            return
+        self.stream_writer(owner, chunk)
 
     @staticmethod
     def _decode_status(status: int) -> int:

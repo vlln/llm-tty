@@ -33,24 +33,28 @@ def run_session(
     tell_url = f"127.0.0.1:{tell_server.port}"
     initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
     target.env["LLM_TTY_TELL_URL"] = tell_url
-    bridge = PTYBridge(command=target.command, env=target.env, tty_log_path=session_store.tty_log_path)
+    bridge = PTYBridge(
+        command=target.command,
+        env=target.env,
+        tty_log_path=session_store.tty_log_path,
+        stream_writer=session_store.append_stream_event,
+    )
     bridge.start()
     ui.post("status", "running")
     ui.post("activity", "tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
-    session_store.append_tty_bytes(initial_tell.encode("utf-8") + b"\r\n")
+    session_store.append_stream_event("assistant", render_input_line(current_prompt, initial_tell))
     context.append_assistant_text(initial_tell)
     ui.post_message("assistant", initial_tell)
     answer = prompt.strip() or wait_for_initial_input(ui)
-    if prompt.strip():
-        session_store.append_tty_bytes(answer.encode("utf-8") + b"\r\n")
 
     try:
         ui.post_message("user", answer)
         if answer.strip() == "/exit":
             ui.post("status", "stopped")
             return 0
+        session_store.append_stream_event("user", f"{answer}\r\n".encode("utf-8"))
         context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
@@ -62,6 +66,7 @@ def run_session(
                 return 1
             context.append_assistant_text(reply)
             ui.post_message("assistant", reply)
+            session_store.append_stream_event("assistant", render_input_line(current_prompt, reply))
             bridge.send_text(reply)
             ui.post("activity", "tty")
             shell_output, current_prompt, exit_code = read_turn(
@@ -142,3 +147,11 @@ def ask_user(ui: object, message: str) -> str:
 
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
+
+
+def render_input_line(prompt: str, text: str) -> bytes:
+    lines = [line for line in text.splitlines() if line.strip()]
+    rendered = []
+    for line in lines:
+        rendered.append(f"{prompt}{line}" if prompt else line)
+    return ("\r\n".join(rendered) + "\r\n").encode("utf-8")
