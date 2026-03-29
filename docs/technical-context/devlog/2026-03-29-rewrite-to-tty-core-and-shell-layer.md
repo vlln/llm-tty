@@ -21,7 +21,7 @@
 - `bash`：支持 shell layer
 - `python -q` 等其他程序：只走 tty core
 - 用户通信：通过本地 HTTP tell endpoint + `curl`
-- `stream`：owner + 原始字节流回放，不再是对话消息投影
+- `stream`：纯原始字节流回放，不再是对话消息投影
 
 ## 验证
 

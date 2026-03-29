@@ -16,14 +16,6 @@ import unicodedata
 from pathlib import Path
 
 
-OWNER_LABELS = {
-    "assistant": "LLM",
-    "user": "USR",
-    "tty": "TTY",
-    "error": "ERR",
-}
-
-
 class TUI:
     def __init__(self, session_id: str, stream_path: Path) -> None:
         self.session_id = session_id
@@ -199,18 +191,16 @@ class TUI:
         saved_mode = termios.tcgetattr(stdin_fd)
         input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         offset = 0
-        line_start = True
-
         curses.def_prog_mode()
         curses.endwin()
         tty.setraw(stdin_fd)
 
         try:
             os.write(stdout_fd, b"\x1b[2J\x1b[H")
-            offset, line_start = self._flush_stream_events(stdout_fd, offset, line_start)
+            offset = self._flush_stream_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._drain_events()
-                offset, line_start = self._flush_stream_events(stdout_fd, offset, line_start)
+                offset = self._flush_stream_events(stdout_fd, offset)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -246,14 +236,14 @@ class TUI:
             stdscr.erase()
             stdscr.refresh()
 
-    def _flush_stream_events(self, stdout_fd: int, offset: int, line_start: bool) -> tuple[int, bool]:
+    def _flush_stream_events(self, stdout_fd: int, offset: int) -> int:
         if not self.stream_path.exists():
-            return offset, line_start
+            return offset
         size = self.stream_path.stat().st_size
         if size < offset:
             offset = 0
         if size == offset:
-            return offset, line_start
+            return offset
         with self.stream_path.open("rb") as fh:
             fh.seek(offset)
             raw = fh.read()
@@ -264,19 +254,13 @@ class TUI:
             record = json.loads(line.decode("utf-8"))
             owner = record["owner"]
             data = base64.b64decode(record["data"])
-            line_start = self._write_stream_event(stdout_fd, owner, data, line_start)
-        return offset, line_start
+            self._write_stream_event(stdout_fd, owner, data)
+        return offset
 
-    def _write_stream_event(self, stdout_fd: int, owner: str, data: bytes, line_start: bool) -> bool:
-        prefix = f"{OWNER_LABELS.get(owner, owner[:3].upper()):>3} │ ".encode("utf-8")
-        for byte in data:
-            if line_start:
-                os.write(stdout_fd, prefix)
-                line_start = False
-            os.write(stdout_fd, bytes([byte]))
-            if byte == 0x0A:
-                line_start = True
-        return line_start
+    def _write_stream_event(self, stdout_fd: int, owner: str, data: bytes) -> None:
+        del owner
+        if data:
+            os.write(stdout_fd, data)
 
     def _handle_dialog_key(self, key: object) -> None:
         if key == "\x0f":
