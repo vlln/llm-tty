@@ -209,7 +209,8 @@ class TUI:
 
         body_height = max(0, rows - len(overlay_lines))
         visible_body = self._body_lines[-body_height:] if body_height else []
-        screen_lines = visible_body + overlay_lines
+        body_padding = [""] * max(0, body_height - len(visible_body))
+        screen_lines = visible_body + body_padding + overlay_lines
         if len(screen_lines) < rows:
             screen_lines.extend([""] * (rows - len(screen_lines)))
 
@@ -225,7 +226,7 @@ class TUI:
 
 
 def render_stream_text(event_type: str, data: dict[str, object]) -> str:
-    text = str(data.get("text") or data.get("raw_text") or "")
+    text = str(data.get("raw_text") or data.get("text") or "")
     if not text:
         return ""
     if event_type == "tty.input":

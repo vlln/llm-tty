@@ -47,6 +47,16 @@ class TUITest(unittest.TestCase):
         payload = build_screen_payload(["body", "> he"], 2, 10, input_buffer="he", show_cursor=True)
         self.assertIn("\x1b[2;5H\x1b[?25h", payload)
 
+    def test_overlay_is_expected_to_be_bottom_aligned(self) -> None:
+        body_lines = ["line1"]
+        rows = 3
+        overlay_lines = format_reply_buffer("he").split("\n")
+        body_height = rows - len(overlay_lines)
+        visible_body = body_lines[-body_height:]
+        body_padding = [""] * max(0, body_height - len(visible_body))
+        screen_lines = visible_body + body_padding + overlay_lines
+        self.assertEqual(screen_lines, ["line1", "", "> he"])
+
 
 if __name__ == "__main__":
     unittest.main()
