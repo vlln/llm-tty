@@ -1,4 +1,4 @@
-# ADR 0006: 分离 tty core 与 shell layer
+# ADR 0006: 分离 tty core 与 boundary detectors
 
 ## 状态
 
@@ -12,7 +12,7 @@ Accepted
 - `tell` 被实现成 bash 注入逻辑
 - runtime 中混入了 prompt、echo、shell 控制流等语义
 
-这与项目原始目标不一致。`llm-tty` 应该先是 tty，再在少数环境上叠加 shell 特化。
+这与项目原始目标不一致。`llm-tty` 应该先是 tty，再在少数环境上叠加强边界检测。
 
 ## 决策
 
@@ -27,23 +27,22 @@ Accepted
 - 按静默超时与最大帧时长切帧
 - 不解释 shell 语义
 
-### shell layer
+### boundary detectors
 
 职责：
 
-- 在支持的 shell 上做少量启发式
-- 处理 prompt 检测
-- 处理 echo 剥离
+- 在识别到已知环境特征时做少量启发式
+- 处理 prompt 这类强边界检测
 
-shell layer 是可选增强层，不是系统本体。
+boundary detectors 是可选增强层，不是系统本体。
 
 ## 当前实现
 
 - `pty_bridge.py` 是 tty core
-- `shell_layer.py` 是 shell layer
-- 当前只有 `bash` 启用 shell layer
+- `boundary_detectors.py` 是强边界检测层
+- 当前只内置了针对常见 shell prompt 的 detector
 - 用户通信不再依赖 shell 注入命令，而是通过本地 HTTP tell endpoint
-- `session/<session_id>/tty.log` 保留 pty 原始输出，`stream` 视图直接消费这份日志
+- `events.jsonl` 保留会话事件，`stream` 视图直接消费其中的 `tty.input` / `tty.output`
 
 ## 结果
 
@@ -55,5 +54,5 @@ shell layer 是可选增强层，不是系统本体。
 
 代价：
 
-- 非 bash shell 需要后续单独适配
-- `stream` 当前只做 ANSI 剥离后的文本展示，尚不解释复杂全屏控制序列
+- 强边界检测目前仍然偏向常见 shell prompt
+- `stream` 当前仍不解释复杂全屏控制序列

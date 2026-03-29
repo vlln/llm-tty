@@ -8,7 +8,12 @@ from .context import ContextManager
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
-from .shell_layer import apply_shell_layer, consume_shell_frame, detect_initial_prompt, resolve_target
+from .boundary_detectors import (
+    apply_boundary_detectors,
+    detect_hard_boundary,
+    detect_initial_boundary,
+    resolve_target,
+)
 from .tell_server import TellHub, TellServer
 
 
@@ -26,7 +31,7 @@ def run_session(
     tell_hub: TellHub,
     session_store: SessionStore,
 ) -> int:
-    target = apply_shell_layer(resolve_target(command))
+    target = apply_boundary_detectors(resolve_target(command))
     session_store.append_event("session.started", {"command": target.command})
     system_prompt = read_text(project_root / "SYSTEM.md")
     compact_prompt = read_text(project_root / "COMPACT.md")
@@ -49,7 +54,7 @@ def run_session(
     )
     bridge.start()
     startup = bridge.read_frame().text
-    current_prompt = detect_initial_prompt(target.shell, startup)
+    current_prompt = detect_initial_boundary(target.detector, startup)
     if prompt.strip():
         answer = prompt.strip()
     else:
@@ -57,7 +62,7 @@ def run_session(
         bridge.send_text(initial_tell)
         turn = read_turn(
             bridge,
-            target.shell,
+            target.detector,
             current_prompt,
             expect_prompt=True,
         )
@@ -93,7 +98,7 @@ def run_session(
                 wait_for_prompt = False
             turn = read_turn(
                 bridge,
-                target.shell,
+                target.detector,
                 current_prompt,
                 expect_prompt=wait_for_prompt,
             )
@@ -127,7 +132,7 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
 
 def read_turn(
     bridge: PTYBridge,
-    shell: object | None,
+    detector: object | None,
     current_prompt: str,
     expect_prompt: bool = False,
 ) -> TurnResult:
@@ -137,12 +142,12 @@ def read_turn(
         frame = bridge.read_frame()
         text = frame.text
         prompt = ""
-        if shell is not None:
-            text, prompt = consume_shell_frame(shell, frame)
+        if detector is not None:
+            text, prompt = detect_hard_boundary(detector, frame)
             current_prompt = prompt or current_prompt
         if text:
             chunks.append(text)
-            if shell is not None and prompt:
+            if detector is not None and prompt:
                 break
         if frame.reason == "eof":
             return TurnResult(
@@ -151,7 +156,7 @@ def read_turn(
                 exit_code=bridge.wait(),
             )
         if frame.reason == "idle":
-            if shell is not None and not prompt:
+            if detector is not None and not prompt:
                 if expect_prompt:
                     continue
                 if not any(part.strip() for part in chunks):

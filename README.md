@@ -13,17 +13,17 @@
   - 读写 pty
   - 按静默超时切帧
   - 不解释 shell 语义
-- `shell layer`
+- `boundary detectors`
   - 可选增强层
-  - 只在支持的 shell 上启用少量启发式
-  - 负责 shell 相关的强边界检测，例如 prompt
+  - 只在识别到已知环境特征时启用
+  - 负责强边界检测，例如 prompt
 
 这意味着：
 
-- 默认 `bash` 会启用 shell layer
+- 默认 `bash` 会启用 boundary detector
 - `python -q`、`sqlite3` 等其他程序只走 tty core
 - tty core 只按 `idle/EOF` 切帧
-- shell layer 只提供 shell 相关的强边界检测，例如 prompt
+- boundary detectors 只提供强边界检测，例如 prompt
 
 ## tell
 
@@ -104,7 +104,7 @@ llm_tty/
   main.py          # CLI 入口
   runtime.py       # 会话主循环
   pty_bridge.py    # tty core：启动前台程序、读写 pty、切帧
-  shell_layer.py   # shell layer：prompt 检测与 echo 剥离
+  boundary_detectors.py # 强边界检测：prompt 等硬标志
   llm_client.py    # OpenAI-compatible chat completion client
   context.py       # conversation 追加与压缩
   tui.py           # curses TUI
@@ -113,7 +113,7 @@ llm_tty/
 
 ## 已知限制
 
-- shell layer 目前只实现了 `bash`
+- 当前只内置了针对常见 shell prompt 的 detector
 - 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
 - 会话内置一个本地 `127.0.0.1:9595` tell endpoint
 - 当前帧分隔主要依赖静默超时
