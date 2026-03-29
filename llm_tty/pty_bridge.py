@@ -93,8 +93,7 @@ class PTYBridge:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
-        visible = payload[:-1] if payload.endswith(b"\n") else payload
-        self._record_event("tty.input", visible, display_chunk=self._display_input(visible))
+        self._record_event("tty.input", payload, display_chunk=self._display_input(payload))
         os.write(self.master_fd, payload)
 
     def send_bytes(self, data: bytes) -> None:
