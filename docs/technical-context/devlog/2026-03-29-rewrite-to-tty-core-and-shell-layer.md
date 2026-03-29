@@ -23,9 +23,7 @@
 - `stream`：只消费事件流里的 `tty.*`，不再是对话消息投影
 - runtime 不再直接调用 TUI
 - TUI 改为只 tail `events.jsonl`，并直接监听 tell 请求、回传用户回复
-- TUI 增加了两个轻量 UX：LLM 生成时的底部 spinner、以及 tell 输入时固定 `> ` 前缀
-- spinner 直接由 `context.message(role=user/assistant)` 推导，不再依赖额外事件
-- spinner 所在的底行现通过滚动区域单独保留；同时修正了设置滚动区域时光标被错误重置到左上角的问题
+- TUI 只保留一个轻量 UX：tell 输入时固定 `> ` 前缀
 - `tty.input` 现记录一次已提交输入的完整可见回放文本，包含真实的提交换行；TUI 只原样渲染事件内容
 - boundary module 现在统一承载边界逻辑：内部同时处理通用 `idle/EOF` 与强边界检测
 - 强边界检测已收窄为高置信 ready prompt；continuation prompt 不再直接结束一轮

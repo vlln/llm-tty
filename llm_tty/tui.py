@@ -21,8 +21,6 @@ class TUI:
         self._prompt = ""
         self._running = True
         self._events_offset = 0
-        self._llm_active = False
-        self._spinner_index = 0
         self._reply_rendered_lines = 0
 
     def run(self) -> bool:
@@ -48,11 +46,9 @@ class TUI:
                 self._poll_tell_requests()
                 if self._prompt:
                     self._flush_pending_events(stdout_fd)
-                    self._clear_status(stdout_fd)
-                    self._read_reply(stdin_fd, stdout_fd, saved_mode)
+                    self._read_reply(stdin_fd, stdout_fd)
                     tty.setraw(stdin_fd)
                     continue
-                self._render_status(stdout_fd)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -63,7 +59,6 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
         finally:
-            self._clear_status(stdout_fd)
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             os.write(stdout_fd, stream_boundary("end", self.session_id))
 
@@ -109,31 +104,18 @@ class TUI:
         data = event.get("data", {})
         if not isinstance(data, dict):
             return
-        if event_type == "context.message":
-            role = str(data.get("role", ""))
-            if role == "user":
-                self._llm_active = True
-            elif role == "assistant":
-                self._llm_active = False
-                self._clear_status(stdout_fd)
-            return
         if event_type == "session.ended":
-            self._llm_active = False
-            self._clear_status(stdout_fd)
             self._running = False
             return
         if event_type == "runtime.error":
-            self._llm_active = False
-            self._clear_status(stdout_fd)
             return
         if event_type not in {"tty.input", "tty.output"}:
             return
-        self._clear_status(stdout_fd)
         chunk = render_stream_event(event_type, data)
         if chunk:
             os.write(stdout_fd, chunk)
 
-    def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
+    def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
         reply = self._read_buffered_input(
             stdin_fd,
             stdout_fd,
@@ -210,22 +192,6 @@ class TUI:
             payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
         self._reply_rendered_lines = 0
         os.write(stdout_fd, payload.encode("utf-8"))
-
-    def _render_status(self, stdout_fd: int) -> None:
-        return
-
-    def _clear_status(self, stdout_fd: int) -> None:
-        return
-
-    def _write_status(self, stdout_fd: int, text: str) -> None:
-        return
-
-    def _reserve_status_line(self, stdout_fd: int) -> None:
-        return
-
-    def _restore_scroll_region(self, stdout_fd: int) -> None:
-        return
-
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
     text = str(data.get("raw_text") or data.get("text") or "")
