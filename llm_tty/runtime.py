@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import time
 from pathlib import Path
 
@@ -10,18 +9,11 @@ from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 from .boundary_detectors import (
     apply_boundary_detectors,
-    detect_hard_boundary,
     detect_initial_boundary,
+    read_turn,
     resolve_target,
 )
 from .tell_server import TellHub, TellServer
-
-
-@dataclass
-class TurnResult:
-    output: str
-    prompt: str
-    exit_code: int | None
 
 
 def run_session(
@@ -128,47 +120,6 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-
-
-def read_turn(
-    bridge: PTYBridge,
-    detector: object | None,
-    current_prompt: str,
-    expect_prompt: bool = False,
-) -> TurnResult:
-    chunks: list[str] = []
-
-    while True:
-        frame = bridge.read_frame()
-        text = frame.text
-        prompt = ""
-        if detector is not None:
-            text, prompt = detect_hard_boundary(detector, frame)
-            current_prompt = prompt or current_prompt
-        if text:
-            chunks.append(text)
-            if detector is not None and prompt:
-                break
-        if frame.reason == "eof":
-            return TurnResult(
-                output="\n".join(part for part in chunks if part.strip()),
-                prompt=current_prompt,
-                exit_code=bridge.wait(),
-            )
-        if frame.reason == "idle":
-            if detector is not None and not prompt:
-                if expect_prompt:
-                    continue
-                if not any(part.strip() for part in chunks):
-                    continue
-            break
-    return TurnResult(
-        output="\n".join(part for part in chunks if part.strip()),
-        prompt=current_prompt,
-        exit_code=None,
-    )
-
-
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 

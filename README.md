@@ -15,15 +15,15 @@
   - 不解释 shell 语义
 - `boundary detectors`
   - 可选增强层
-  - 只在识别到已知环境特征时启用
-  - 负责强边界检测，例如 prompt
+  - 统一承载边界逻辑
+  - 包括通用边界：`idle` / `EOF`
+  - 以及强边界检测，例如 prompt
 
 这意味着：
 
 - 默认 `bash` 会启用 boundary detector
 - `python -q`、`sqlite3` 等其他程序只走 tty core
-- tty core 只按 `idle/EOF` 切帧
-- boundary detectors 只提供强边界检测，例如 prompt
+- boundary module 内部同时处理通用边界和强边界
 
 ## tell
 

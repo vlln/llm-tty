@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import shlex
 
-from .pty_bridge import Frame
+from .pty_bridge import Frame, PTYBridge
 
 
 SHELL_PROMPT_RE = re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$")
@@ -17,6 +17,13 @@ class SessionTarget:
     command: list[str]
     env: dict[str, str]
     detector: "PromptDetector | None"
+
+
+@dataclass
+class TurnResult:
+    output: str
+    prompt: str
+    exit_code: int | None
 
 
 class PromptDetector:
@@ -67,3 +74,42 @@ def detect_hard_boundary(detector: PromptDetector | None, frame: Frame) -> tuple
 
 def detect_initial_boundary(detector: PromptDetector | None, text: str) -> str:
     return detector.detect(text) if detector is not None else ""
+
+
+def read_turn(
+    bridge: PTYBridge,
+    detector: PromptDetector | None,
+    current_prompt: str,
+    expect_prompt: bool = False,
+) -> TurnResult:
+    chunks: list[str] = []
+
+    while True:
+        frame = bridge.read_frame()
+        text = frame.text
+        prompt = ""
+        if detector is not None:
+            text, prompt = detect_hard_boundary(detector, frame)
+            current_prompt = prompt or current_prompt
+        if text:
+            chunks.append(text)
+            if detector is not None and prompt:
+                break
+        if frame.reason == "eof":
+            return TurnResult(
+                output="\n".join(part for part in chunks if part.strip()),
+                prompt=current_prompt,
+                exit_code=bridge.wait(),
+            )
+        if frame.reason == "idle":
+            if detector is not None and not prompt:
+                if expect_prompt:
+                    continue
+                if not any(part.strip() for part in chunks):
+                    continue
+            break
+    return TurnResult(
+        output="\n".join(part for part in chunks if part.strip()),
+        prompt=current_prompt,
+        exit_code=None,
+    )
