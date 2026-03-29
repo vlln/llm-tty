@@ -37,7 +37,6 @@ def run_session(
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
     tell_url = f"127.0.0.1:{tell_server.port}"
-    initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
     target.env["LLM_TTY_TELL_URL"] = tell_url
     bridge = PTYBridge(
         command=target.command,
@@ -47,31 +46,16 @@ def run_session(
     bridge.start()
     startup = bridge.read_frame().text
     current_prompt = detect_initial_boundary(target.detector, startup)
-    if prompt.strip():
-        answer = prompt.strip()
-    else:
-        context.append_assistant_text(initial_tell)
-        bridge.send_text(initial_tell)
-        turn = read_turn(
-            bridge,
-            target.detector,
-            current_prompt,
-            expect_prompt=True,
-        )
-        current_prompt = turn.prompt
-        if turn.output.strip():
-            context.append_user_text(turn.output)
-        if turn.exit_code is not None:
-            session_store.append_event("session.ended", {"exit_code": turn.exit_code})
-            return turn.exit_code
-        answer = ""
+    answer = prompt.strip()
 
     try:
-        if answer:
-            if answer.strip() == "/exit":
-                session_store.append_event("session.ended", {"exit_code": 0})
-                return 0
-            context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
+        if not answer:
+            session_store.append_event("session.ended", {"exit_code": 0})
+            return 0
+        if answer == "/exit":
+            session_store.append_event("session.ended", {"exit_code": 0})
+            return 0
+        context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
             try:
