@@ -4,9 +4,9 @@ import codecs
 import json
 import os
 import select
+import time
 import sys
 import termios
-import time
 import tty
 from pathlib import Path
 
@@ -23,9 +23,7 @@ class TUI:
         self._events_offset = 0
         self._llm_active = False
         self._spinner_index = 0
-        self._body_lines = [stream_boundary("begin", self.session_id).rstrip("\n")]
-        self._input_buffer: str | None = None
-        self._dirty = True
+        self._reply_rendered_lines = 0
 
     def run(self) -> bool:
         try:
@@ -42,17 +40,19 @@ class TUI:
         stdout_fd = sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
 
+        os.write(stdout_fd, stream_boundary("begin", self.session_id))
         tty.setraw(stdin_fd)
         try:
             while self._running:
-                self._poll_events()
+                self._poll_events(stdout_fd)
                 self._poll_tell_requests()
                 if self._prompt:
-                    self._flush_pending_events()
-                    self._read_reply(stdin_fd, stdout_fd)
+                    self._flush_pending_events(stdout_fd)
+                    self._clear_status(stdout_fd)
+                    self._read_reply(stdin_fd, stdout_fd, saved_mode)
                     tty.setraw(stdin_fd)
                     continue
-                self._render_screen(stdout_fd)
+                self._render_status(stdout_fd)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -63,16 +63,11 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
         finally:
-            self._body_lines = append_visible_text(
-                self._body_lines,
-                stream_boundary("end", self.session_id),
-            )
-            self._dirty = True
-            self._render_screen(stdout_fd, force=True, show_cursor=False)
+            self._clear_status(stdout_fd)
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
-            os.write(stdout_fd, b"\x1b[?25h")
+            os.write(stdout_fd, stream_boundary("end", self.session_id))
 
-    def _poll_events(self) -> None:
+    def _poll_events(self, stdout_fd: int) -> None:
         if not self.events_path.exists():
             return
         size = self.events_path.stat().st_size
@@ -87,7 +82,7 @@ class TUI:
         for raw_line in data.splitlines():
             if not raw_line.strip():
                 continue
-            self._apply_event(json.loads(raw_line.decode("utf-8")))
+            self._apply_event(stdout_fd, json.loads(raw_line.decode("utf-8")))
 
     def _poll_tell_requests(self) -> None:
         request = self._tell_hub.next_request()
@@ -95,12 +90,12 @@ class TUI:
             return
         self._prompt = request.message
 
-    def _flush_pending_events(self, quiet_window: float = 0.05, timeout: float = 0.2) -> None:
+    def _flush_pending_events(self, stdout_fd: int, quiet_window: float = 0.05, timeout: float = 0.2) -> None:
         deadline = time.monotonic() + timeout
         last_change = time.monotonic()
         previous_offset = self._events_offset
         while time.monotonic() < deadline:
-            self._poll_events()
+            self._poll_events(stdout_fd)
             if self._events_offset != previous_offset:
                 previous_offset = self._events_offset
                 last_change = time.monotonic()
@@ -109,7 +104,7 @@ class TUI:
                 return
             time.sleep(0.01)
 
-    def _apply_event(self, event: dict[str, object]) -> None:
+    def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type = str(event["type"])
         data = event.get("data", {})
         if not isinstance(data, dict):
@@ -120,35 +115,53 @@ class TUI:
                 self._llm_active = True
             elif role == "assistant":
                 self._llm_active = False
-            self._dirty = True
+                self._clear_status(stdout_fd)
             return
         if event_type == "session.ended":
             self._llm_active = False
+            self._clear_status(stdout_fd)
             self._running = False
-            self._dirty = True
             return
         if event_type == "runtime.error":
             self._llm_active = False
-            self._dirty = True
+            self._clear_status(stdout_fd)
             return
         if event_type not in {"tty.input", "tty.output"}:
             return
-        chunk = render_stream_text(event_type, data)
+        self._clear_status(stdout_fd)
+        chunk = render_stream_event(event_type, data)
         if chunk:
-            self._body_lines = append_visible_text(self._body_lines, chunk)
-            self._dirty = True
+            os.write(stdout_fd, chunk)
 
-    def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
+    def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
+        reply = self._read_buffered_input(
+            stdin_fd,
+            stdout_fd,
+            leading_newline=False,
+            clear_on_submit=True,
+        )
+        self._tell_hub.submit_reply(reply)
+        self._prompt = ""
+
+    def _read_buffered_input(
+        self,
+        stdin_fd: int,
+        stdout_fd: int,
+        *,
+        leading_newline: bool,
+        clear_on_submit: bool,
+    ) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
-        self._input_buffer = buffer
-        self._dirty = True
-        self._render_screen(stdout_fd, force=True)
+        self._reply_rendered_lines = count_reply_lines(buffer)
+        tty.setraw(stdin_fd)
+        prefix = b"\n" if leading_newline else b""
+        os.write(stdout_fd, prefix)
+        self._render_reply_buffer(stdout_fd, buffer)
         try:
             while True:
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
-                    self._render_screen(stdout_fd)
                     continue
                 data = os.read(stdin_fd, 64)
                 if not data:
@@ -157,24 +170,19 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
                     if byte == 0x0D:
-                        self._input_buffer = None
-                        self._dirty = True
-                        self._render_screen(stdout_fd, force=True, show_cursor=False)
-                        self._tell_hub.submit_reply(buffer)
-                        self._prompt = ""
-                        return
+                        if clear_on_submit:
+                            self._clear_reply_buffer(stdout_fd)
+                        else:
+                            os.write(stdout_fd, b"\n")
+                        return buffer
                     if byte == 0x0A:
                         buffer += "\n"
-                        self._input_buffer = buffer
-                        self._dirty = True
-                        self._render_screen(stdout_fd, force=True)
+                        self._render_reply_buffer(stdout_fd, buffer)
                         continue
                     if byte in {0x08, 0x7F}:
                         if buffer:
                             buffer = buffer[:-1]
-                            self._input_buffer = buffer
-                            self._dirty = True
-                            self._render_screen(stdout_fd, force=True)
+                            self._render_reply_buffer(stdout_fd, buffer)
                         continue
                     if byte < 0x20:
                         continue
@@ -182,63 +190,50 @@ class TUI:
                     if not chunk:
                         continue
                     buffer += chunk
-                    self._input_buffer = buffer
-                    self._dirty = True
-                    self._render_screen(stdout_fd, force=True)
+                    self._render_reply_buffer(stdout_fd, buffer)
         finally:
             decoder.decode(b"", final=True)
-            self._input_buffer = None
-            self._dirty = True
+            self._reply_rendered_lines = 0
 
-    def _render_screen(self, stdout_fd: int, force: bool = False, show_cursor: bool = True) -> None:
-        if not force and not self._dirty and not self._llm_active:
-            return
-        try:
-            size = os.get_terminal_size(stdout_fd)
-        except OSError:
-            return
-        rows = max(1, size.lines)
-        cols = max(1, size.columns)
-        overlay_lines: list[str] = []
-        if self._input_buffer is not None:
-            overlay_lines.extend(format_reply_buffer(self._input_buffer).split("\n"))
-        elif self._llm_active:
-            frame = "|/-\\"[self._spinner_index % 4]
-            self._spinner_index += 1
-            overlay_lines.append(f"Thinking {frame}")
+    def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
+        current_lines = count_reply_lines(text)
+        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
+        if self._reply_rendered_lines > 1:
+            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
+        payload += format_reply_buffer(text)
+        self._reply_rendered_lines = current_lines
+        os.write(stdout_fd, payload.encode("utf-8"))
 
-        body_height = max(0, rows - len(overlay_lines))
-        visible_body = self._body_lines[-body_height:] if body_height else []
-        screen_lines = visible_body + overlay_lines
-        if len(screen_lines) < rows:
-            screen_lines.extend([""] * (rows - len(screen_lines)))
+    def _clear_reply_buffer(self, stdout_fd: int) -> None:
+        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
+        if self._reply_rendered_lines > 1:
+            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
+        self._reply_rendered_lines = 0
+        os.write(stdout_fd, payload.encode("utf-8"))
 
-        payload = ["\x1b[?25l", "\x1b[H"]
-        for index, line in enumerate(screen_lines[:rows]):
-            payload.append(truncate_for_display(line, cols))
-            payload.append("\x1b[K")
-            if index < rows - 1:
-                payload.append("\n")
+    def _render_status(self, stdout_fd: int) -> None:
+        return
 
-        if show_cursor and self._input_buffer is not None:
-            input_lines = format_reply_buffer(self._input_buffer).split("\n")
-            cursor_row = max(1, rows - len(input_lines) + len(input_lines) - 1)
-            cursor_col = min(cols, len(input_lines[-1]) + 1)
-            payload.append(f"\x1b[{cursor_row};{cursor_col}H\x1b[?25h")
-        elif show_cursor:
-            payload.append("\x1b[?25h")
+    def _clear_status(self, stdout_fd: int) -> None:
+        return
 
-        os.write(stdout_fd, "".join(payload).encode("utf-8"))
-        self._dirty = False
+    def _write_status(self, stdout_fd: int, text: str) -> None:
+        return
+
+    def _reserve_status_line(self, stdout_fd: int) -> None:
+        return
+
+    def _restore_scroll_region(self, stdout_fd: int) -> None:
+        return
 
 
-def render_stream_text(event_type: str, data: dict[str, object]) -> str:
-    text = str(data.get("text") or data.get("raw_text") or "")
+def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
+    text = str(data.get("raw_text") or data.get("text") or "")
     if not text:
-        return ""
+        return b""
     if event_type == "tty.input":
-        return render_visible_input(text)
-    return text
+        text = render_visible_input(text)
+    return text.encode("utf-8")
 
 
 def render_visible_input(text: str) -> str:
@@ -256,25 +251,29 @@ def format_reply_buffer(text: str) -> str:
     return "\n".join(f"> {lines[0]}" if index == 0 else f"  {line}" for index, line in enumerate(lines))
 
 
-def append_visible_text(lines: list[str], text: str) -> list[str]:
-    current = list(lines) if lines else [""]
-    for char in text:
-        if char == "\n":
-            current.append("")
-        elif char == "\r":
-            current[-1] = ""
-        else:
-            current[-1] += char
-    return current
+def count_reply_lines(text: str) -> int:
+    return len(text.split("\n"))
 
 
-def truncate_for_display(text: str, width: int) -> str:
-    if width <= 0:
+def clear_reply_lines(line_count: int) -> str:
+    if line_count <= 0:
         return ""
-    return text[:width]
+    parts: list[str] = []
+    for index in range(line_count):
+        parts.append("\r\x1b[2K")
+        if index < line_count - 1:
+            parts.append("\n")
+    parts.append("\x1b[1G")
+    return "".join(parts)
 
 
-def stream_boundary(kind: str, session_id: str) -> str:
+def rewind_reply_block(line_count: int) -> str:
+    if line_count <= 1:
+        return "\r"
+    return f"\r\x1b[{line_count - 1}A\r"
+
+
+def stream_boundary(kind: str, session_id: str) -> bytes:
     label = "llm-tty begin" if kind == "begin" else "llm-tty end"
     prefix = "" if kind == "begin" else "\n"
-    return f"{prefix}----- {label}: {session_id} -----\n"
+    return f"{prefix}----- {label}: {session_id} -----\n".encode("utf-8")

@@ -1,36 +1,30 @@
 import unittest
 
-from llm_tty.tui import append_visible_text, format_reply_buffer, render_visible_input, stream_boundary, truncate_for_display
+from llm_tty.tui import clear_reply_lines, count_reply_lines, format_reply_buffer, rewind_reply_block
 
 
-class TUITest(unittest.TestCase):
-    def test_format_reply_buffer_keeps_following_lines_aligned(self) -> None:
+class FormatReplyBufferTest(unittest.TestCase):
+    def test_empty_buffer_shows_prompt_prefix(self) -> None:
+        self.assertEqual(format_reply_buffer(""), "> ")
+
+    def test_multiline_buffer_keeps_following_lines_aligned(self) -> None:
         self.assertEqual(
             format_reply_buffer("first line\nsecond line\n"),
             "> first line\n  second line\n  ",
         )
 
-    def test_append_visible_text_tracks_newlines(self) -> None:
+    def test_count_reply_lines_tracks_trailing_newline(self) -> None:
+        self.assertEqual(count_reply_lines("first line\nsecond line\n"), 3)
+
+    def test_clear_reply_lines_only_clears_rendered_block(self) -> None:
         self.assertEqual(
-            append_visible_text(["prompt$ "], "whoami\nvlln\n"),
-            ["prompt$ whoami", "vlln", ""],
+            clear_reply_lines(3),
+            "\r\x1b[2K\n\r\x1b[2K\n\r\x1b[2K\x1b[1G",
         )
 
-    def test_append_visible_text_resets_line_on_carriage_return(self) -> None:
-        self.assertEqual(
-            append_visible_text(["prompt$ "], "\rnext"),
-            ["next"],
-        )
-
-    def test_render_visible_input_shows_control_keys(self) -> None:
-        self.assertEqual(render_visible_input("\x03"), "^C")
-
-    def test_stream_boundary_prefixes_end_only(self) -> None:
-        self.assertEqual(stream_boundary("begin", "sid"), "----- llm-tty begin: sid -----\n")
-        self.assertEqual(stream_boundary("end", "sid"), "\n----- llm-tty end: sid -----\n")
-
-    def test_truncate_for_display_limits_width(self) -> None:
-        self.assertEqual(truncate_for_display("abcdef", 4), "abcd")
+    def test_rewind_reply_block_stays_within_reply_region(self) -> None:
+        self.assertEqual(rewind_reply_block(1), "\r")
+        self.assertEqual(rewind_reply_block(3), "\r\x1b[2A\r")
 
 
 if __name__ == "__main__":
