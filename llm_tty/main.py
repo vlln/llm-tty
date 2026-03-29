@@ -29,13 +29,19 @@ def main() -> int:
     tell_hub = TellHub()
 
     ui = TUI(session_id=session_id, events_path=session_store.events_path, tell_hub=tell_hub)
+    initial_prompt = args.prompt or ""
+    try:
+        if not initial_prompt.strip():
+            initial_prompt = ui.read_initial_prompt()
+    except KeyboardInterrupt:
+        return 130
     holder: dict[str, int] = {"exit_code": 1}
     error_holder: dict[str, BaseException] = {}
 
     def worker() -> None:
         try:
             holder["exit_code"] = run_session(
-                prompt=args.prompt or "",
+                prompt=initial_prompt,
                 command=args.command,
                 project_root=project_root,
                 tell_hub=tell_hub,

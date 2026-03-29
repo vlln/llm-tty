@@ -95,6 +95,7 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 ## 交互说明
 
 - 你看到的是单一终端流，不再有 `Agent>` / `User>` 之类的对话标签
+- 若 CLI 未提供初始 prompt，TUI 会先在本地输入首条任务，再启动前台程序
 - 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
 - tell 输入态下，`Enter` 提交回复，`Ctrl+J` 插入换行；续行会与 `> ` 前缀对齐
 - 你的输入会通过 HTTP response 返回给前台 `curl`

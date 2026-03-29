@@ -24,6 +24,20 @@ class TUI:
         self._spinner_index = 0
         self._reply_rendered_lines = 0
 
+    def read_initial_prompt(self) -> str:
+        stdin_fd = sys.stdin.fileno()
+        stdout_fd = sys.stdout.fileno()
+        saved_mode = termios.tcgetattr(stdin_fd)
+        try:
+            return self._read_buffered_input(
+                stdin_fd,
+                stdout_fd,
+                leading_newline=False,
+                clear_on_submit=False,
+            )
+        finally:
+            termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+
     def run(self) -> bool:
         try:
             self._run_stream_loop()
@@ -120,10 +134,29 @@ class TUI:
             os.write(stdout_fd, chunk)
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
+        reply = self._read_buffered_input(
+            stdin_fd,
+            stdout_fd,
+            leading_newline=True,
+            clear_on_submit=True,
+        )
+        self._tell_hub.submit_reply(reply)
+        self._prompt = ""
+
+    def _read_buffered_input(
+        self,
+        stdin_fd: int,
+        stdout_fd: int,
+        *,
+        leading_newline: bool,
+        clear_on_submit: bool,
+    ) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
+        self._reply_rendered_lines = 0
         tty.setraw(stdin_fd)
-        os.write(stdout_fd, b"\n\x1b[s")
+        prefix = b"\n\x1b[s" if leading_newline else b"\x1b[s"
+        os.write(stdout_fd, prefix)
         self._render_reply_buffer(stdout_fd, buffer)
         try:
             while True:
@@ -137,10 +170,11 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
                     if byte == 0x0D:
-                        self._clear_reply_buffer(stdout_fd)
-                        self._tell_hub.submit_reply(buffer)
-                        self._prompt = ""
-                        return
+                        if clear_on_submit:
+                            self._clear_reply_buffer(stdout_fd)
+                        else:
+                            os.write(stdout_fd, b"\n")
+                        return buffer
                     if byte == 0x0A:
                         buffer += "\n"
                         self._render_reply_buffer(stdout_fd, buffer)
