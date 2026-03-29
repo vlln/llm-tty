@@ -27,7 +27,6 @@ class TUI:
         self._running = True
         self._events_offset = 0
         self._stream_offset = 0
-        self._stream_started = False
         self._assistant_executed = False
         self._control_reply_via_tty = False
 
@@ -194,9 +193,6 @@ class TUI:
         tty.setraw(stdin_fd)
 
         try:
-            if not self._stream_started:
-                os.write(stdout_fd, b"\r\n")
-                self._stream_started = True
             offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._poll_events()
@@ -255,9 +251,12 @@ class TUI:
             event = json.loads(raw_line.decode("utf-8"))
             if event["type"] not in {"tty.input", "tty.output"}:
                 continue
-            text = event["data"].get("raw_text") or event["data"].get("text", "")
-            if text:
-                os.write(stdout_fd, render_stream_event(event["type"], text))
+            payload = event["data"]
+            if not isinstance(payload, dict):
+                continue
+            chunk = render_stream_event(event["type"], payload)
+            if chunk:
+                os.write(stdout_fd, chunk)
         return size
 
     def _handle_dialog_key(self, key: object) -> None:
@@ -332,7 +331,10 @@ def display_width(text: str) -> int:
     return width
 
 
-def render_stream_event(event_type: str, text: str) -> bytes:
+def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
+    text = str(data.get("raw_text") or data.get("text") or "")
+    if not text:
+        return b""
     if event_type == "tty.input":
         text = render_visible_input(text)
     return text.encode("utf-8")
@@ -340,10 +342,6 @@ def render_stream_event(event_type: str, text: str) -> bytes:
 
 def render_visible_input(text: str) -> str:
     visible = text
-    if visible.endswith("\r\n"):
-        visible = visible[:-2]
-    elif visible.endswith("\n") or visible.endswith("\r"):
-        visible = visible[:-1]
     visible = visible.replace("\x03", "^C")
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
