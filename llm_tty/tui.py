@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import select
@@ -20,6 +21,7 @@ class TUI:
         self._input_buffer = ""
         self._running = True
         self._events_offset = 0
+        self._decoder = codecs.getincrementaldecoder("utf-8")()
 
     def run(self) -> bool:
         try:
@@ -75,6 +77,7 @@ class TUI:
             return
         self._prompt = request.message
         self._input_buffer = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")()
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type = str(event["type"])
@@ -94,10 +97,11 @@ class TUI:
         if byte == 0x03 and not self._prompt:
             raise KeyboardInterrupt
         if byte == 0x03 and self._prompt:
-            os.write(stdout_fd, b"^C\r\x1b[2K")
+            os.write(stdout_fd, b"\r\x1b[2K^C\r\n")
             self._tell_hub.cancel_current()
             self._prompt = ""
             self._input_buffer = ""
+            self._decoder = codecs.getincrementaldecoder("utf-8")()
             return
         if not self._prompt:
             return
@@ -106,20 +110,27 @@ class TUI:
             self._tell_hub.submit_reply(self._input_buffer)
             self._prompt = ""
             self._input_buffer = ""
+            self._decoder = codecs.getincrementaldecoder("utf-8")()
             return
         if byte in {0x08, 0x7F}:
             if self._input_buffer:
                 self._input_buffer = self._input_buffer[:-1]
-                os.write(stdout_fd, b"\b \b")
+                self._decoder = codecs.getincrementaldecoder("utf-8")()
+                self._redraw_input(stdout_fd)
             return
         if byte in {0x04, 0x1A}:
             return
         if 32 <= byte <= 126 or byte >= 128:
-            char = bytes([byte]).decode("utf-8", errors="ignore")
+            char = self._decoder.decode(bytes([byte]), final=False)
             if not char:
                 return
             self._input_buffer += char
-            os.write(stdout_fd, bytes([byte]))
+            self._redraw_input(stdout_fd)
+
+    def _redraw_input(self, stdout_fd: int) -> None:
+        os.write(stdout_fd, b"\r\x1b[2K")
+        if self._input_buffer:
+            os.write(stdout_fd, self._input_buffer.encode("utf-8"))
 
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
