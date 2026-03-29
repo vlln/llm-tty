@@ -39,6 +39,8 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 - 默认视图是对话式 `dialog`
 - 按 `Ctrl+O` 切换到 `stream`
+- `dialog` 和 `stream` 都直接 tail `session/<session_id>/events.jsonl`
+- runtime 不直接驱动 TUI；它只写事件，并通过独立输入通道等待用户回复
 - `stream` 会暂时离开 curses，直接回放 `session/<session_id>/events.jsonl` 中的 `tty.input` / `tty.output` 事件
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
@@ -82,9 +84,8 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 
 ## 交互说明
 
-- `User>` 是真人输入
 - `Agent>` 下的普通文本是模型原始回复
-- `Agent>` 下带 `│` / `└` 前缀的是 tty 输出
+- `Agent>` 下带 `│` / `└` 前缀的是 tty 输出，以及通过 `curl ... tell=...` 触发的用户回复
 - 底部显示 `input>` 时，表示当前轮到用户输入
 - 底部显示 `agent running; input locked` 时，表示代理正在自治执行
 

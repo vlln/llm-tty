@@ -20,6 +20,8 @@
 - `python -q` 等其他程序：只走 tty core
 - 用户通信：通过本地 HTTP tell endpoint + `curl`
 - `stream`：只消费事件流里的 `tty.*`，不再是对话消息投影
+- runtime 不再直接调用 TUI；运行状态改为事件里的 `phase.changed`
+- TUI 改为只 tail `events.jsonl`，并通过独立输入队列向 runtime 提交用户回复
 
 ## 验证
 

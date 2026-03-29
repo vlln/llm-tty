@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Callable
 
 from .context import ContextManager
 from .llm_client import LLMClient, LLMError
@@ -15,7 +16,7 @@ def run_session(
     prompt: str,
     command: str | None,
     project_root: Path,
-    ui: object,
+    input_reader: Callable[[str], str],
     session_store: SessionStore,
 ) -> int:
     target = apply_shell_layer(resolve_target(command))
@@ -29,7 +30,7 @@ def run_session(
         initial_messages=[{"role": "system", "content": system_prompt}],
         persist_initial_messages=True,
     )
-    tell_server = TellServer(ask_user=lambda message: ask_user(ui, session_store, message))
+    tell_server = TellServer(ask_user=lambda message: ask_user(input_reader, session_store, message))
     tell_server.start()
     tell_url = f"127.0.0.1:{tell_server.port}"
     initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
@@ -40,35 +41,31 @@ def run_session(
         event_writer=session_store.append_event,
     )
     bridge.start()
-    ui.post("status", "running")
-    ui.post("activity", "tty")
+    set_phase(session_store, "running-tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
     context.append_assistant_text(initial_tell)
     session_store.append_event("assistant.output", {"text": initial_tell})
-    ui.post_message("assistant", initial_tell)
-    answer = prompt.strip() or wait_for_initial_input(ui, session_store)
+    answer = prompt.strip() or wait_for_initial_input(input_reader, session_store)
 
     try:
-        ui.post_message("shell", answer)
         session_store.append_event("user.input", {"text": answer})
         if answer.strip() == "/exit":
-            ui.post("status", "stopped")
+            set_phase(session_store, "stopped")
             session_store.append_event("session.ended", {"exit_code": 0})
             return 0
         context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
             try:
-                reply = complete(client, context, ui)
+                reply = complete(client, context, session_store)
             except RuntimeError as exc:
-                ui.post_message("error", str(exc))
-                ui.post("status", "failed")
+                set_phase(session_store, "failed")
+                session_store.append_event("runtime.error", {"text": str(exc)})
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
                 return 1
             context.append_assistant_text(reply)
             session_store.append_event("assistant.output", {"text": reply})
-            ui.post_message("assistant", reply)
             control = control_bytes(reply)
             if control is not None:
                 bridge.send_bytes(control)
@@ -76,18 +73,17 @@ def run_session(
             else:
                 bridge.send_text(reply)
                 wait_for_prompt = False
-            ui.post("activity", "tty")
+            set_phase(session_store, "running-tty")
             shell_output, current_prompt, exit_code = read_turn(
                 bridge,
                 current_prompt,
                 target.shell,
                 wait_for_prompt,
             )
-            if shell_output:
-                ui.post_message("shell", shell_output)
+            if shell_output.strip():
                 context.append_user_text(shell_output)
             if exit_code is not None:
-                ui.post("status", f"done exit={exit_code}")
+                set_phase(session_store, "done")
                 session_store.append_event("session.ended", {"exit_code": exit_code})
                 return exit_code
     finally:
@@ -96,9 +92,8 @@ def run_session(
         tell_server.close()
 
 
-def complete(client: LLMClient, context: ContextManager, ui: object) -> str:
-    ui.post("status", "running")
-    ui.post("activity", "llm")
+def complete(client: LLMClient, context: ContextManager, session_store: SessionStore) -> str:
+    set_phase(session_store, "running-llm")
     context.compact_if_needed()
     last_error: Exception | None = None
     for _ in range(3):
@@ -145,23 +140,25 @@ def read_turn(
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
 
 
-def wait_for_initial_input(ui: object, session_store: SessionStore) -> str:
+def wait_for_initial_input(input_reader: Callable[[str], str], session_store: SessionStore) -> str:
     session_store.append_event("control.ask_user", {"text": "已就绪，请下达任务。"})
-    ui.post("status", "waiting-user")
-    ui.post("activity", "user")
-    answer = ui.wait_for_user_turn("已就绪，请下达任务。")
+    set_phase(session_store, "waiting-user")
+    answer = input_reader("已就绪，请下达任务。")
     session_store.append_event("control.user_reply", {"text": answer})
     return answer
 
 
-def ask_user(ui: object, session_store: SessionStore, message: str) -> str:
+def ask_user(input_reader: Callable[[str], str], session_store: SessionStore, message: str) -> str:
     session_store.append_event("control.ask_user", {"text": message})
-    ui.post("status", "waiting-user")
-    ui.post("activity", "user")
-    answer = ui.wait_for_user_turn(message)
+    set_phase(session_store, "waiting-user")
+    answer = input_reader(message)
     session_store.append_event("user.input", {"text": answer})
     session_store.append_event("control.user_reply", {"text": answer})
     return answer
+
+
+def set_phase(session_store: SessionStore, name: str) -> None:
+    session_store.append_event("phase.changed", {"name": name})
 
 
 def read_text(path: Path) -> str:

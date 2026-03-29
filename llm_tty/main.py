@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import queue
 import threading
 from pathlib import Path
 
@@ -25,27 +26,26 @@ def main() -> int:
     project_root = Path(__file__).resolve().parent.parent
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
+    answers: "queue.Queue[str]" = queue.Queue()
 
-    ui = TUI(session_id=session_id, events_path=session_store.events_path)
+    ui = TUI(session_id=session_id, events_path=session_store.events_path, answers=answers)
     holder: dict[str, int] = {"exit_code": 1}
     error_holder: dict[str, BaseException] = {}
 
     def worker() -> None:
         try:
-            ui.post("status", "starting")
             holder["exit_code"] = run_session(
                 prompt=args.prompt or "",
                 command=args.command,
                 project_root=project_root,
-                ui=ui,
+                input_reader=answers.get,
                 session_store=session_store,
             )
         except BaseException as exc:
             error_holder["error"] = exc
-            ui.post_message("error", f"fatal: {exc}")
-            ui.post("status", "failed")
-        finally:
-            ui.stop()
+            session_store.append_event("runtime.error", {"text": f"fatal: {exc}"})
+            session_store.append_event("phase.changed", {"name": "failed"})
+            session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()

@@ -3,7 +3,6 @@ from __future__ import annotations
 import curses
 import json
 import os
-import queue
 import select
 import sys
 import termios
@@ -12,31 +11,21 @@ import time
 import tty
 import unicodedata
 from pathlib import Path
+from queue import Queue
 
 
 class TUI:
-    def __init__(self, session_id: str, events_path: Path) -> None:
+    def __init__(self, session_id: str, events_path: Path, answers: Queue[str]) -> None:
         self.session_id = session_id
         self.events_path = events_path
-        self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
-        self._answers: "queue.Queue[str]" = queue.Queue()
+        self._answers = answers
         self._lines: list[tuple[str, str, str]] = []
-        self._status = "awaiting-prompt"
-        self._activity = "idle"
+        self._phase = "starting"
         self._prompt = ""
         self._input_buffer = ""
         self._display_mode = "dialog"
         self._running = True
-
-    def post(self, kind: str, payload: str = "") -> None:
-        self._events.put((kind, "", payload))
-
-    def post_message(self, role: str, payload: str) -> None:
-        self._events.put(("message", role, payload))
-
-    def wait_for_user_turn(self, prompt: str) -> str:
-        self.post("input", prompt)
-        return self._answers.get()
+        self._events_offset = 0
 
     def run(self) -> bool:
         try:
@@ -46,7 +35,7 @@ class TUI:
             return False
 
     def stop(self) -> None:
-        self.post("stop", "")
+        self._running = False
 
     def _main(self, stdscr: curses.window) -> None:
         curses.set_escdelay(25)
@@ -57,7 +46,6 @@ class TUI:
             except curses.error:
                 pass
             curses.init_pair(1, curses.COLOR_CYAN, -1)
-            curses.init_pair(2, curses.COLOR_GREEN, -1)
             curses.init_pair(5, curses.COLOR_BLUE, -1)
             curses.init_pair(6, curses.COLOR_RED, -1)
             curses.init_pair(7, curses.COLOR_WHITE, -1)
@@ -72,7 +60,7 @@ class TUI:
             if self._display_mode == "stream":
                 self._run_stream_mode(stdscr)
                 continue
-            self._drain_events()
+            self._poll_events()
             self._render_dialog_screen(stdscr)
             try:
                 key = stdscr.get_wch()
@@ -80,37 +68,58 @@ class TUI:
                 continue
             self._handle_dialog_key(key)
 
-    def _drain_events(self) -> None:
-        while True:
-            try:
-                kind, role, payload = self._events.get_nowait()
-            except queue.Empty:
-                return
-            if kind == "message":
-                self._append_message(role, payload)
-            elif kind == "status":
-                self._status = payload
-            elif kind == "activity":
-                self._activity = payload
-            elif kind == "input":
-                self._prompt = payload
-                self._input_buffer = ""
-            elif kind == "stop":
-                self._running = False
+    def _poll_events(self) -> None:
+        if not self.events_path.exists():
+            return
+        size = self.events_path.stat().st_size
+        if size < self._events_offset:
+            self._events_offset = 0
+        if size == self._events_offset:
+            return
+        with self.events_path.open("rb") as fh:
+            fh.seek(self._events_offset)
+            data = fh.read()
+        self._events_offset = size
+        for raw_line in data.splitlines():
+            if not raw_line.strip():
+                continue
+            self._apply_event(json.loads(raw_line.decode("utf-8")))
+
+    def _apply_event(self, event: dict[str, object]) -> None:
+        event_type = str(event["type"])
+        data = event["data"]
+        if not isinstance(data, dict):
+            return
+        if event_type == "assistant.output":
+            self._append_message("assistant", str(data.get("text", "")))
+        elif event_type == "user.input":
+            self._append_message("shell", str(data.get("text", "")))
+        elif event_type == "runtime.error":
+            self._append_message("error", str(data.get("text", "")))
+        elif event_type == "tty.output":
+            self._append_message("shell", str(data.get("text", "")))
+        elif event_type == "control.ask_user":
+            self._prompt = str(data.get("text", ""))
+            self._input_buffer = ""
+        elif event_type == "control.user_reply":
+            self._prompt = ""
+            self._input_buffer = ""
+        elif event_type == "phase.changed":
+            self._phase = str(data.get("name", self._phase))
+        elif event_type == "session.ended":
+            self._phase = str(data.get("phase", self._phase))
+            self._running = False
 
     def _render_dialog_screen(self, stdscr: curses.window) -> None:
         stdscr.erase()
         height, width = stdscr.getmaxyx()
         output_height = max(3, height - 4)
-        header = f"llm-tty session {self.session_id} | dialog | {self._status} {self._activity_indicator()}"
+        header = f"llm-tty session {self.session_id} | dialog | {self._phase} {self._activity_indicator()}"
         stdscr.addnstr(0, 0, header, width - 1)
         stdscr.hline(1, 0, ord("-"), max(1, width - 1))
         self._render_dialog(stdscr, height, width, output_height)
         stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
-        if self._prompt:
-            input_line = f"input> {self._input_buffer}"
-        else:
-            input_line = "agent running; input locked"
+        input_line = f"input> {self._input_buffer}" if self._prompt else "agent running; input locked"
         stdscr.addnstr(height - 1, 0, input_line, width - 1)
         stdscr.move(height - 1, min(display_width(input_line), max(0, width - 1)))
         stdscr.refresh()
@@ -118,16 +127,7 @@ class TUI:
     def _render_dialog(self, stdscr: curses.window, height: int, width: int, output_height: int) -> None:
         wrapped_lines: list[tuple[str, str, str]] = []
         for role, kind, text in self._lines[-400:]:
-            if kind == "header":
-                indent = 0
-            elif role == "user":
-                indent = 2
-            elif role == "assistant":
-                indent = 4
-            elif role == "shell":
-                indent = 6
-            else:
-                indent = 0
+            indent = 0 if kind == "header" else 4 if role == "assistant" else 6 if role == "shell" else 0
             available = max(1, width - 1 - indent)
             parts = textwrap.wrap(text, width=available) or [""]
             for part in parts:
@@ -136,51 +136,20 @@ class TUI:
         for idx, (role, kind, line) in enumerate(visible, start=2):
             if idx >= height - 2:
                 break
-            if kind == "header":
-                indent = 0
-            elif role == "user":
-                indent = 2
-            elif role == "assistant":
-                indent = 4
-            elif role == "shell":
-                indent = 6
-            else:
-                indent = 0
+            indent = 0 if kind == "header" else 4 if role == "assistant" else 6 if role == "shell" else 0
             if role == "shell" and line[:2] in {"│ ", "└ "}:
                 stdscr.addnstr(idx, indent, line[:2], 2, curses.color_pair(7))
-                if kind == "shell":
-                    color = curses.color_pair(1)
-                elif kind == "header":
-                    color = curses.color_pair(5) | curses.A_BOLD
-                elif role == "user":
-                    color = curses.color_pair(7)
-                elif role == "assistant":
-                    color = curses.color_pair(7) | curses.A_DIM
-                elif role == "error":
-                    color = curses.color_pair(6)
-                else:
-                    color = curses.A_NORMAL
-                stdscr.addnstr(idx, indent + 2, line[2:], max(1, width - 1 - indent - 2), color)
+                stdscr.addnstr(idx, indent + 2, line[2:], max(1, width - 1 - indent - 2), curses.color_pair(1))
             else:
+                color = curses.A_NORMAL
                 if kind == "header":
-                    if role == "user":
-                        color = curses.color_pair(2)
-                    elif role in {"assistant", "shell"}:
-                        color = curses.color_pair(5) | curses.A_BOLD
-                    elif role == "error":
-                        color = curses.color_pair(6)
-                    else:
-                        color = curses.A_NORMAL
-                elif kind == "shell":
+                    color = curses.color_pair(5) | curses.A_BOLD
+                elif role == "shell":
                     color = curses.color_pair(1)
-                elif role == "user":
-                    color = curses.color_pair(7)
                 elif role == "assistant":
                     color = curses.color_pair(7) | curses.A_DIM
                 elif role == "error":
                     color = curses.color_pair(6)
-                else:
-                    color = curses.A_NORMAL
                 stdscr.addnstr(idx, indent, line, max(1, width - 1 - indent), color)
 
     def _run_stream_mode(self, stdscr: curses.window) -> None:
@@ -197,7 +166,7 @@ class TUI:
             os.write(stdout_fd, b"\x1b[2J\x1b[H")
             offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
-                self._drain_events()
+                self._poll_events()
                 offset = self._flush_events(stdout_fd, offset)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
@@ -281,14 +250,7 @@ class TUI:
         merged_shell = role == "shell" and self._should_merge_with_previous()
         if merged_shell:
             self._trim_trailing_spacer()
-        if role == "user":
-            title = "User>"
-        elif role in {"assistant", "shell"}:
-            title = "Agent>"
-        elif role == "error":
-            title = "Error"
-        else:
-            title = ""
+        title = "Agent>" if role in {"assistant", "shell"} else "Error" if role == "error" else ""
         if title and not merged_shell:
             self._lines.append((role, "header", title))
         lines = payload.splitlines() or [""]
@@ -313,19 +275,17 @@ class TUI:
             self._lines.pop()
 
     def _activity_indicator(self) -> str:
-        if self._activity == "idle":
+        if self._phase == "waiting-user":
+            return "WAIT"
+        if self._phase == "running-tty":
+            raw = ".oO0Oo."
+        elif self._phase == "running-llm":
+            raw = "-\\|/"
+        else:
             return ""
-        frames = {
-            "tty": ".oO0Oo.",
-            "bash": ".oO0Oo.",
-            "llm": "-\\|/",
-            "user": "WAIT",
-        }
-        raw = frames.get(self._activity, "-\\|/")
-        if self._activity == "user":
-            return raw
         index = int(time.monotonic() * 8) % len(raw)
         return raw[index]
+
 
 def display_width(text: str) -> int:
     width = 0
