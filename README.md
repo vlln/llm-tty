@@ -39,8 +39,9 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 - 默认视图是对话式 `dialog`
 - 按 `Ctrl+O` 切换到 `stream`
-- `stream` 不再投影 `assistant/user/shell` 消息，而是直接跟读 `session/<session_id>/tty.log`
-- `tty.log` 保存的是 pty 返回的原始字节，包含 ANSI 控制序列
+- `stream` 会暂时离开 curses，直接把 `session/<session_id>/tty.log` 回放到真实终端
+- `tty.log` 以 pty 原始字节为主，保留 ANSI 控制序列
+- 为了重建完整会话瀑布流，非 pty 的用户输入也会补记到 `tty.log`
 
 ## 运行要求
 
@@ -108,7 +109,7 @@ llm_tty/
 - 会话内置一个本地 `127.0.0.1:9595` tell endpoint
 - 当前帧分隔主要依赖静默超时
 - 默认前端只有 `curses` TUI
-- `stream` 目前只做 ANSI 剥离后的文本显示，不解释全屏控制序列
+- `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能与对话视图不同步
 
 ## 文档
 

@@ -39,9 +39,12 @@ def run_session(
     ui.post("activity", "tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
+    session_store.append_tty_bytes(initial_tell.encode("utf-8") + b"\r\n")
     context.append_assistant_text(initial_tell)
     ui.post_message("assistant", initial_tell)
     answer = prompt.strip() or wait_for_initial_input(ui)
+    if prompt.strip():
+        session_store.append_tty_bytes(answer.encode("utf-8") + b"\r\n")
 
     try:
         ui.post_message("user", answer)

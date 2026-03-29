@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import codecs
 import curses
+import os
 import queue
-import re
+import select
+import sys
+import termios
 import textwrap
 import time
+import tty
 import unicodedata
 from pathlib import Path
-
-
-ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
 
 
 class TUI:
@@ -21,9 +21,6 @@ class TUI:
         self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
         self._answers: "queue.Queue[str]" = queue.Queue()
         self._lines: list[tuple[str, str, str]] = []
-        self._stream_text = ""
-        self._stream_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        self._stream_offset = 0
         self._status = "awaiting-prompt"
         self._activity = "idle"
         self._prompt = ""
@@ -61,8 +58,6 @@ class TUI:
                 pass
             curses.init_pair(1, curses.COLOR_CYAN, -1)
             curses.init_pair(2, curses.COLOR_GREEN, -1)
-            curses.init_pair(3, curses.COLOR_YELLOW, -1)
-            curses.init_pair(4, curses.COLOR_MAGENTA, -1)
             curses.init_pair(5, curses.COLOR_BLUE, -1)
             curses.init_pair(6, curses.COLOR_RED, -1)
             curses.init_pair(7, curses.COLOR_WHITE, -1)
@@ -74,14 +69,16 @@ class TUI:
         stdscr.timeout(50)
 
         while self._running:
+            if self._display_mode == "stream":
+                self._run_stream_mode(stdscr)
+                continue
             self._drain_events()
-            self._refresh_stream_log()
-            self._render(stdscr)
+            self._render_dialog_screen(stdscr)
             try:
                 key = stdscr.get_wch()
             except curses.error:
                 continue
-            self._handle_key(key)
+            self._handle_dialog_key(key)
 
     def _drain_events(self) -> None:
         while True:
@@ -101,19 +98,14 @@ class TUI:
             elif kind == "stop":
                 self._running = False
 
-    def _render(self, stdscr: curses.window) -> None:
+    def _render_dialog_screen(self, stdscr: curses.window) -> None:
         stdscr.erase()
         height, width = stdscr.getmaxyx()
         output_height = max(3, height - 4)
-        header = f"llm-tty session {self.session_id} | {self._display_mode} | {self._status} {self._activity_indicator()}"
+        header = f"llm-tty session {self.session_id} | dialog | {self._status} {self._activity_indicator()}"
         stdscr.addnstr(0, 0, header, width - 1)
         stdscr.hline(1, 0, ord("-"), max(1, width - 1))
-
-        if self._display_mode == "stream":
-            self._render_stream(stdscr, height, width, output_height)
-        else:
-            self._render_dialog(stdscr, height, width, output_height)
-
+        self._render_dialog(stdscr, height, width, output_height)
         stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
         if self._prompt:
             input_line = f"input> {self._input_buffer}"
@@ -168,13 +160,7 @@ class TUI:
                     color = curses.color_pair(6)
                 else:
                     color = curses.A_NORMAL
-                stdscr.addnstr(
-                    idx,
-                    indent + 2,
-                    line[2:],
-                    max(1, width - 1 - indent - 2),
-                    color,
-                )
+                stdscr.addnstr(idx, indent + 2, line[2:], max(1, width - 1 - indent - 2), color)
             else:
                 if kind == "header":
                     if role == "user":
@@ -197,25 +183,85 @@ class TUI:
                     color = curses.A_NORMAL
                 stdscr.addnstr(idx, indent, line, max(1, width - 1 - indent), color)
 
-    def _render_stream(self, stdscr: curses.window, height: int, width: int, output_height: int) -> None:
-        wrapped_lines: list[str] = []
-        for line in self._stream_text.splitlines()[-400:]:
-            parts = textwrap.wrap(line, width=max(1, width - 1)) or [""]
-            wrapped_lines.extend(parts)
-        visible = wrapped_lines[-(output_height - 2) :]
-        for idx, line in enumerate(visible, start=2):
-            if idx >= height - 2:
-                break
-            stdscr.addnstr(idx, 0, line, width - 1, curses.color_pair(7))
+    def _run_stream_mode(self, stdscr: curses.window) -> None:
+        stdin_fd = sys.stdin.fileno()
+        stdout_fd = sys.stdout.fileno()
+        saved_mode = termios.tcgetattr(stdin_fd)
+        input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        rendered_offset = 0
 
-    def _handle_key(self, key: object) -> None:
+        curses.def_prog_mode()
+        curses.endwin()
+        tty.setraw(stdin_fd)
+
+        try:
+            os.write(stdout_fd, b"\x1b[2J\x1b[H")
+            rendered_offset = self._flush_stream_log(stdout_fd, rendered_offset)
+            while self._running and self._display_mode == "stream":
+                self._drain_events()
+                rendered_offset = self._flush_stream_log(stdout_fd, rendered_offset)
+                readable, _, _ = select.select([stdin_fd], [], [], 0.05)
+                if not readable:
+                    continue
+                data = os.read(stdin_fd, 64)
+                if not data:
+                    continue
+                for byte in data:
+                    if byte == 0x0F:
+                        self._display_mode = "dialog"
+                        break
+                    if not self._prompt:
+                        continue
+                    if byte in {0x0D, 0x0A}:
+                        answer = self._input_buffer
+                        self._append_stream_bytes((answer + "\r\n").encode("utf-8"))
+                        os.write(stdout_fd, b"\r\n")
+                        self._answers.put(answer)
+                        self._prompt = ""
+                        self._input_buffer = ""
+                        input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                        continue
+                    if byte in {0x08, 0x7F}:
+                        if self._input_buffer:
+                            self._input_buffer = self._input_buffer[:-1]
+                            os.write(stdout_fd, b"\b \b")
+                        continue
+                    os.write(stdout_fd, bytes([byte]))
+                    char = input_decoder.decode(bytes([byte]), final=False)
+                    if char:
+                        self._input_buffer += char
+        finally:
+            termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+            curses.reset_prog_mode()
+            stdscr.keypad(True)
+            stdscr.timeout(50)
+            stdscr.erase()
+            stdscr.refresh()
+
+    def _flush_stream_log(self, stdout_fd: int, offset: int) -> int:
+        if not self.tty_log_path.exists():
+            return offset
+        size = self.tty_log_path.stat().st_size
+        if size < offset:
+            offset = 0
+        if size == offset:
+            return offset
+        with self.tty_log_path.open("rb") as fh:
+            fh.seek(offset)
+            chunk = fh.read()
+        if chunk:
+            os.write(stdout_fd, chunk)
+        return size
+
+    def _handle_dialog_key(self, key: object) -> None:
         if key == "\x0f":
-            self._display_mode = "stream" if self._display_mode == "dialog" else "dialog"
+            self._display_mode = "stream"
             return
         if not self._prompt:
             return
         if key in ("\n", "\r", curses.KEY_ENTER):
             self._answers.put(self._input_buffer)
+            self._append_stream_bytes((self._input_buffer + "\r\n").encode("utf-8"))
             self._prompt = ""
             self._input_buffer = ""
             return
@@ -277,23 +323,11 @@ class TUI:
         index = int(time.monotonic() * 8) % len(raw)
         return raw[index]
 
-    def _refresh_stream_log(self) -> None:
-        if not self.tty_log_path.exists():
+    def _append_stream_bytes(self, data: bytes) -> None:
+        if not data:
             return
-        size = self.tty_log_path.stat().st_size
-        if size < self._stream_offset:
-            self._stream_offset = 0
-            self._stream_text = ""
-            self._stream_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        if size == self._stream_offset:
-            return
-        with self.tty_log_path.open("rb") as fh:
-            fh.seek(self._stream_offset)
-            chunk = fh.read()
-        self._stream_offset = size
-        if not chunk:
-            return
-        self._stream_text += sanitize_tty_text(self._stream_decoder.decode(chunk))
+        with self.tty_log_path.open("ab") as fh:
+            fh.write(data)
 
 
 def display_width(text: str) -> int:
@@ -306,9 +340,3 @@ def display_width(text: str) -> int:
         else:
             width += 1
     return width
-
-
-def sanitize_tty_text(text: str) -> str:
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = ANSI_OSC_RE.sub("", text)
-    return ANSI_CSI_RE.sub("", text)

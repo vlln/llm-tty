@@ -34,6 +34,12 @@ class SessionStore:
         with self.context_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+    def append_tty_bytes(self, data: bytes) -> None:
+        if not data:
+            return
+        with self.tty_log_path.open("ab") as fh:
+            fh.write(data)
+
     def rotate_context(self, messages: list[dict[str, str]]) -> None:
         if self.context_path.exists():
             self._snapshot_index += 1

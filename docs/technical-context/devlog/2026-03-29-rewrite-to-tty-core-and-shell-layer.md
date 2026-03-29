@@ -12,13 +12,15 @@
 - `SYSTEM.md` 改回 tty-first 语义
 - CLI 新增 `--command`，允许显式指定前台程序
 - 新增 `session/<session_id>/tty.log`，持久化 pty 原始输出
-- `Ctrl+O` 的 `stream` 视图改为直接消费 `tty.log`
+- `Ctrl+O` 的 `stream` 视图改为退出 curses，直接回放 `tty.log`
+- 为了重建完整瀑布流，非 pty 的用户输入也会补记到 `tty.log`
 
 ## 当前状态
 
 - `bash`：支持 shell layer
 - `python -q` 等其他程序：只走 tty core
 - 用户通信：通过本地 HTTP tell endpoint + `curl`
+- `stream`：真实终端回放模式，不再是对话消息投影
 
 ## 验证
 
