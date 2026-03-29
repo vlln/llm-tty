@@ -90,17 +90,22 @@ class TUI:
         data = event.get("data", {})
         if not isinstance(data, dict):
             return
-        if event_type == "llm.started":
-            self._llm_active = True
-            return
-        if event_type == "llm.finished":
-            self._llm_active = False
-            self._clear_status(stdout_fd)
+        if event_type == "context.message":
+            role = str(data.get("role", ""))
+            if role == "user":
+                self._llm_active = True
+            elif role == "assistant":
+                self._llm_active = False
+                self._clear_status(stdout_fd)
             return
         if event_type == "session.ended":
             self._llm_active = False
             self._clear_status(stdout_fd)
             self._running = False
+            return
+        if event_type == "runtime.error":
+            self._llm_active = False
+            self._clear_status(stdout_fd)
             return
         if event_type not in {"tty.input", "tty.output"}:
             return
