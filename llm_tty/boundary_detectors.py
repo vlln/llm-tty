@@ -54,8 +54,7 @@ def resolve_target(command_text: str | None) -> SessionTarget:
         command = shlex.split(command_text, posix=(os.name != "nt"))
     else:
         command = default_command()
-    detector = build_boundary_detector(command)
-    return SessionTarget(command=command, env={}, detector=detector)
+    return SessionTarget(command=command, env={}, detector=PromptDetector(patterns=HARD_BOUNDARY_PATTERNS))
 
 
 def default_command() -> list[str]:
@@ -63,15 +62,6 @@ def default_command() -> list[str]:
         return ["pwsh", "-NoLogo"]
     shell = os.environ.get("SHELL", "/bin/bash")
     return [shell, "-i"]
-
-
-def build_boundary_detector(command: list[str]) -> PromptDetector | None:
-    return PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
-
-
-def apply_boundary_detectors(target: SessionTarget) -> SessionTarget:
-    return target
-
 
 def detect_hard_boundary(detector: PromptDetector | None, frame: Frame) -> tuple[str, str]:
     text = frame.text

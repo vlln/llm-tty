@@ -13,7 +13,6 @@ class ContextManager:
         initial_messages: list[dict[str, str]],
         threshold_chars: int = 24_000,
         keep_last_messages: int = 8,
-        persist_initial_messages: bool = False,
     ) -> None:
         self._summarize_fn = summarize_fn
         self._threshold_chars = threshold_chars
@@ -21,22 +20,15 @@ class ContextManager:
         self._session_store = session_store
         self._messages = list(initial_messages)
         self._anchor_count = max(1, len(initial_messages))
-        if persist_initial_messages:
-            for message in self._messages:
-                self._session_store.append_context_message(message["role"], message["content"])
+        for message in self._messages:
+            self._session_store.append_context_message(message["role"], message["content"])
 
     def build_messages(self) -> list[dict[str, str]]:
         return list(self._messages)
 
-    def append_user_text(self, text: str) -> None:
+    def append(self, role: str, text: str) -> None:
         if text.strip():
-            message = {"role": "user", "content": text}
-            self._messages.append(message)
-            self._session_store.append_context_message(message["role"], message["content"])
-
-    def append_assistant_text(self, text: str) -> None:
-        if text.strip():
-            message = {"role": "assistant", "content": text}
+            message = {"role": role, "content": text}
             self._messages.append(message)
             self._session_store.append_context_message(message["role"], message["content"])
 

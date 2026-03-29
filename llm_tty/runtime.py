@@ -8,7 +8,6 @@ from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 from .boundary_detectors import (
-    apply_boundary_detectors,
     detect_initial_boundary,
     read_turn,
     resolve_target,
@@ -23,16 +22,15 @@ def run_session(
     tell_hub: TellHub,
     session_store: SessionStore,
 ) -> int:
-    target = apply_boundary_detectors(resolve_target(command))
+    target = resolve_target(command)
     session_store.append_event("session.started", {"command": target.command})
-    system_prompt = read_text(project_root / "SYSTEM.md")
-    compact_prompt = read_text(project_root / "COMPACT.md")
+    system_prompt = (project_root / "SYSTEM.md").read_text(encoding="utf-8").strip()
+    compact_prompt = (project_root / "COMPACT.md").read_text(encoding="utf-8").strip()
     client = LLMClient()
     context = ContextManager(
         summarize_fn=lambda messages: client.summarize(messages, compact_prompt),
         session_store=session_store,
         initial_messages=[{"role": "system", "content": system_prompt}],
-        persist_initial_messages=True,
     )
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
@@ -50,7 +48,7 @@ def run_session(
     if prompt.strip():
         answer = prompt.strip()
     else:
-        context.append_assistant_text(initial_tell)
+        context.append("assistant", initial_tell)
         bridge.send_text(initial_tell)
         turn = read_turn(
             bridge,
@@ -60,7 +58,7 @@ def run_session(
         )
         current_prompt = turn.prompt
         if turn.output.strip():
-            context.append_user_text(turn.output)
+            context.append("user", turn.output)
         if turn.exit_code is not None:
             session_store.append_event("session.ended", {"exit_code": turn.exit_code})
             return turn.exit_code
@@ -71,7 +69,7 @@ def run_session(
             if answer == "/exit":
                 session_store.append_event("session.ended", {"exit_code": 0})
                 return 0
-            context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
+            context.append("user", f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
             try:
@@ -80,7 +78,7 @@ def run_session(
                 session_store.append_event("runtime.error", {"text": str(exc)})
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
                 return 1
-            context.append_assistant_text(reply)
+            context.append("assistant", reply)
             control = control_bytes(reply)
             if control is not None:
                 bridge.send_bytes(control)
@@ -96,7 +94,7 @@ def run_session(
             )
             current_prompt = turn.prompt
             if turn.output.strip():
-                context.append_user_text(turn.output)
+                context.append("user", turn.output)
             if turn.exit_code is not None:
                 session_store.append_event("session.ended", {"exit_code": turn.exit_code})
                 return turn.exit_code
@@ -120,10 +118,6 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-def read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8").strip()
-
-
 def control_bytes(reply: str) -> bytes | None:
     normalized = reply.strip().upper().replace(" ", "").replace("-", "")
     if normalized in {"CTRLC", "^C"}:
