@@ -153,11 +153,11 @@ class TUI:
             return
         if lines < 2:
             return
-        payload = f"\x1b[1;{lines - 1}r\x1b[s\x1b[{lines};1H\x1b[2K\x1b[u"
+        payload = f"\x1b[s\x1b[1;{lines - 1}r\x1b[{lines};1H\x1b[2K\x1b[u"
         os.write(stdout_fd, payload.encode("utf-8"))
 
     def _restore_scroll_region(self, stdout_fd: int) -> None:
-        os.write(stdout_fd, b"\x1b[r")
+        os.write(stdout_fd, b"\x1b[s\x1b[r\x1b[u")
 
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:

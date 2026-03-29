@@ -25,6 +25,7 @@
 - TUI 改为只 tail `events.jsonl`，并直接监听 tell 请求、回传用户回复
 - TUI 增加了两个轻量 UX：LLM 生成时的底部 spinner、以及 tell 输入时固定 `> ` 前缀
 - spinner 直接由 `context.message(role=user/assistant)` 推导，不再依赖额外事件
+- spinner 所在的底行现通过滚动区域单独保留；同时修正了设置滚动区域时光标被错误重置到左上角的问题
 - `tty.input` 现已收敛为“一次已提交输入的可见文本”；不再记录提交换行，也不再依赖 input echo 剥离
 - boundary module 现在统一承载边界逻辑：内部同时处理通用 `idle/EOF` 与强边界检测
 - 强边界检测已收窄为高置信 ready prompt；continuation prompt 不再直接结束一轮
