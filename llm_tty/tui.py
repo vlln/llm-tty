@@ -7,14 +7,15 @@ import sys
 import termios
 import tty
 from pathlib import Path
-from queue import Queue
+
+from .tell_server import TellHub
 
 
 class TUI:
-    def __init__(self, session_id: str, events_path: Path, answers: Queue[str]) -> None:
+    def __init__(self, session_id: str, events_path: Path, tell_hub: TellHub) -> None:
         self.session_id = session_id
         self.events_path = events_path
-        self._answers = answers
+        self._tell_hub = tell_hub
         self._prompt = ""
         self._input_buffer = ""
         self._running = True
@@ -39,6 +40,7 @@ class TUI:
         try:
             while self._running:
                 self._poll_events(stdout_fd)
+                self._poll_tell_requests()
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -61,24 +63,23 @@ class TUI:
         with self.events_path.open("rb") as fh:
             fh.seek(self._events_offset)
             data = fh.read()
-        self._events_offset = size
+            self._events_offset = size
         for raw_line in data.splitlines():
             if not raw_line.strip():
                 continue
             self._apply_event(stdout_fd, json.loads(raw_line.decode("utf-8")))
 
+    def _poll_tell_requests(self) -> None:
+        request = self._tell_hub.next_request()
+        if request is None:
+            return
+        self._prompt = request.message
+        self._input_buffer = ""
+
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type = str(event["type"])
         data = event.get("data", {})
         if not isinstance(data, dict):
-            return
-        if event_type == "control.ask_user":
-            self._prompt = str(data.get("text", ""))
-            self._input_buffer = ""
-            return
-        if event_type == "control.user_reply":
-            self._prompt = ""
-            self._input_buffer = ""
             return
         if event_type == "session.ended":
             self._running = False
@@ -92,11 +93,17 @@ class TUI:
     def _handle_byte(self, stdout_fd: int, byte: int) -> None:
         if byte == 0x03 and not self._prompt:
             raise KeyboardInterrupt
+        if byte == 0x03 and self._prompt:
+            os.write(stdout_fd, b"^C\r\x1b[2K")
+            self._tell_hub.cancel_current()
+            self._prompt = ""
+            self._input_buffer = ""
+            return
         if not self._prompt:
             return
         if byte in {0x0D, 0x0A}:
             os.write(stdout_fd, b"\r\x1b[2K")
-            self._answers.put(self._input_buffer)
+            self._tell_hub.submit_reply(self._input_buffer)
             self._prompt = ""
             self._input_buffer = ""
             return

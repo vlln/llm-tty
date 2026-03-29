@@ -2,21 +2,20 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Callable
 
 from .context import ContextManager
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 from .shell_layer import apply_shell_layer, consume_shell_frame, resolve_target
-from .tell_server import TellServer
+from .tell_server import TellHub, TellServer
 
 
 def run_session(
     prompt: str,
     command: str | None,
     project_root: Path,
-    input_reader: Callable[[str], str],
+    tell_hub: TellHub,
     session_store: SessionStore,
 ) -> int:
     target = apply_shell_layer(resolve_target(command))
@@ -30,7 +29,7 @@ def run_session(
         initial_messages=[{"role": "system", "content": system_prompt}],
         persist_initial_messages=True,
     )
-    tell_server = TellServer(ask_user=lambda message: ask_user(input_reader, session_store, message))
+    tell_server = TellServer(hub=tell_hub)
     tell_server.start()
     tell_url = f"127.0.0.1:{tell_server.port}"
     initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
@@ -41,7 +40,6 @@ def run_session(
         event_writer=session_store.append_event,
     )
     bridge.start()
-    set_phase(session_store, "running-tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
     if prompt.strip():
@@ -58,7 +56,6 @@ def run_session(
         if initial_output.strip():
             context.append_user_text(initial_output)
         if exit_code is not None:
-            set_phase(session_store, "done")
             session_store.append_event("session.ended", {"exit_code": exit_code})
             return exit_code
         answer = ""
@@ -76,7 +73,6 @@ def run_session(
             try:
                 reply = complete(client, context, session_store)
             except RuntimeError as exc:
-                set_phase(session_store, "failed")
                 session_store.append_event("runtime.error", {"text": str(exc)})
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
                 return 1
@@ -89,7 +85,6 @@ def run_session(
             else:
                 bridge.send_text(reply)
                 wait_for_prompt = False
-            set_phase(session_store, "running-tty")
             shell_output, current_prompt, exit_code = read_turn(
                 bridge,
                 current_prompt,
@@ -99,7 +94,6 @@ def run_session(
             if shell_output.strip():
                 context.append_user_text(shell_output)
             if exit_code is not None:
-                set_phase(session_store, "done")
                 session_store.append_event("session.ended", {"exit_code": exit_code})
                 return exit_code
     finally:
@@ -109,7 +103,6 @@ def run_session(
 
 
 def complete(client: LLMClient, context: ContextManager, session_store: SessionStore) -> str:
-    set_phase(session_store, "running-llm")
     context.compact_if_needed()
     last_error: Exception | None = None
     for _ in range(3):
@@ -154,20 +147,6 @@ def read_turn(
                     continue
             break
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
-
-
-def ask_user(input_reader: Callable[[str], str], session_store: SessionStore, message: str) -> str:
-    session_store.append_event("control.ask_user", {"text": message})
-    set_phase(session_store, "waiting-user")
-    answer = input_reader(message)
-    session_store.append_event("user.input", {"text": answer})
-    session_store.append_event("control.user_reply", {"text": answer})
-    return answer
-
-
-def set_phase(session_store: SessionStore, name: str) -> None:
-    session_store.append_event("phase.changed", {"name": name})
-
 
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()

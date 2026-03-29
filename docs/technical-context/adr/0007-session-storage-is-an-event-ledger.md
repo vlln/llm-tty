@@ -30,15 +30,13 @@ Accepted
 {"ts":"2026-03-29T04:00:00.000000+00:00","type":"tty.output","data":{"text":"..."}}
 ```
 
-当前事件类型至少包括：
+当前主事件类型收敛为：
 
 - `session.started`
 - `assistant.output`
-- `user.input`
-- `control.ask_user`
-- `control.user_reply`
 - `tty.input`
 - `tty.output`
+- `runtime.error`
 - `session.ended`
 - `context.message`
 - `context.reset`
@@ -60,4 +58,5 @@ Accepted
 代价：
 
 - `stream` 和 `context` 都要显式做派生
+- 用户回复控制不再通过事件协议表达，而改走 TUI 与 tell server 的直接通道
 - 旧的 `tty.log` 模型被废弃

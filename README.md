@@ -39,9 +39,9 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 - 当前前端只有一个纯 `stream` 视图
 - TUI 只 tail `session/<session_id>/events.jsonl`
-- runtime 不直接驱动 TUI；它只写事件，并通过独立输入通道等待用户回复
+- runtime 不直接驱动 TUI；它只写事件
 - `stream` 只回放 `tty.input` / `tty.output` 事件
-- `control.ask_user` / `control.user_reply` 不进入 `stream`；它们只用于解锁本地输入并把回复通过 HTTP 返回给前台的 `curl`
+- TUI 同时监听 tell 请求；收到 `curl ... tell=...` 的 POST 后，临时开放输入并把回复回传给该 HTTP 请求
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 - `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
@@ -113,6 +113,7 @@ llm_tty/
 - 当前帧分隔主要依赖静默超时
 - 默认前端是单一 stream TUI
 - `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能表现异常
+- `events.jsonl` 已缩减为执行事实流；用户回复控制不再通过事件协议同步
 
 ## 文档
 

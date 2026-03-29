@@ -30,7 +30,8 @@ Accepted
 具体约束：
 
 - TUI 只消费 `tty.input` / `tty.output`
-- `control.ask_user` / `control.user_reply` 不进入 `stream`
+- 用户回复控制不再通过 `events.jsonl` 传播
+- TUI 直接监听 tell 请求，并把输入回复给 tell server
 - 启动时的初始 `curl ... tell=已就绪...` 必须真实送入 shell，而不是伪造显示
 - 等待用户回复时，TUI 只提供临时本地编辑态；真正进入 `stream` 的仍然是前台程序的 tty 事件
 
