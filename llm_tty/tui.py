@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import codecs
 import json
 import os
 import select
@@ -18,10 +17,8 @@ class TUI:
         self.events_path = events_path
         self._tell_hub = tell_hub
         self._prompt = ""
-        self._input_buffer = ""
         self._running = True
         self._events_offset = 0
-        self._decoder = codecs.getincrementaldecoder("utf-8")()
 
     def run(self) -> bool:
         try:
@@ -44,6 +41,10 @@ class TUI:
             while self._running:
                 self._poll_events(stdout_fd)
                 self._poll_tell_requests()
+                if self._prompt:
+                    self._read_reply(stdin_fd, stdout_fd, saved_mode)
+                    tty.setraw(stdin_fd)
+                    continue
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -51,7 +52,8 @@ class TUI:
                 if not data:
                     continue
                 for byte in data:
-                    self._handle_byte(stdout_fd, byte)
+                    if byte == 0x03:
+                        raise KeyboardInterrupt
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             os.write(stdout_fd, stream_boundary("end", self.session_id))
@@ -78,8 +80,6 @@ class TUI:
         if request is None:
             return
         self._prompt = request.message
-        self._input_buffer = ""
-        self._decoder = codecs.getincrementaldecoder("utf-8")()
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type = str(event["type"])
@@ -95,41 +95,15 @@ class TUI:
         if chunk:
             os.write(stdout_fd, chunk)
 
-    def _handle_byte(self, stdout_fd: int, byte: int) -> None:
-        if not self._prompt:
-            if byte == 0x03:
-                raise KeyboardInterrupt
-            return
-        if byte == 0x03:
-            self._clear_input(stdout_fd)
-            raise KeyboardInterrupt
-        if byte in {0x0D, 0x0A}:
-            self._clear_input(stdout_fd)
-            self._tell_hub.submit_reply(self._input_buffer)
-            self._prompt = ""
-            self._input_buffer = ""
-            self._decoder = codecs.getincrementaldecoder("utf-8")()
-            return
-        if byte in {0x08, 0x7F}:
-            if self._input_buffer:
-                self._input_buffer = self._input_buffer[:-1]
-                self._redraw_input(stdout_fd)
-            return
-        if byte in {0x04, 0x1A}:
-            return
-        char = self._decoder.decode(bytes([byte]), final=False)
-        if not char:
-            return
-        self._input_buffer += char
-        self._redraw_input(stdout_fd)
-
-    def _redraw_input(self, stdout_fd: int) -> None:
-        self._clear_input(stdout_fd)
-        if self._input_buffer:
-            os.write(stdout_fd, self._input_buffer.encode("utf-8"))
-
-    def _clear_input(self, stdout_fd: int) -> None:
-        os.write(stdout_fd, b"\r\x1b[2K")
+    def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
+        termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+        try:
+            line = sys.stdin.readline()
+        except KeyboardInterrupt:
+            raise
+        os.write(stdout_fd, b"\x1b[1A\r\x1b[2K\r")
+        self._tell_hub.submit_reply(line.rstrip("\r\n"))
+        self._prompt = ""
 
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
