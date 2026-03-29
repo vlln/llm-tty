@@ -116,29 +116,15 @@ class TUI:
             os.write(stdout_fd, chunk)
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
-        reply = self._read_buffered_input(
-            stdin_fd,
-            stdout_fd,
-            leading_newline=False,
-            clear_on_submit=True,
-        )
+        reply = self._read_buffered_input(stdin_fd, stdout_fd)
         self._tell_hub.submit_reply(reply)
         self._prompt = ""
 
-    def _read_buffered_input(
-        self,
-        stdin_fd: int,
-        stdout_fd: int,
-        *,
-        leading_newline: bool,
-        clear_on_submit: bool,
-    ) -> str:
+    def _read_buffered_input(self, stdin_fd: int, stdout_fd: int) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
         self._reply_rendered_lines = count_reply_lines(buffer)
         tty.setraw(stdin_fd)
-        prefix = b"\n" if leading_newline else b""
-        os.write(stdout_fd, prefix)
         self._render_reply_buffer(stdout_fd, buffer)
         try:
             while True:
@@ -152,10 +138,7 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
                     if byte == 0x0D:
-                        if clear_on_submit:
-                            self._clear_reply_buffer(stdout_fd)
-                        else:
-                            os.write(stdout_fd, b"\n")
+                        self._clear_reply_buffer(stdout_fd)
                         return buffer
                     if byte == 0x0A:
                         buffer += "\n"
@@ -194,7 +177,7 @@ class TUI:
         os.write(stdout_fd, payload.encode("utf-8"))
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
-    text = str(data.get("raw_text") or data.get("text") or "")
+    text = str(data.get("raw_text") or "")
     if not text:
         return b""
     if event_type == "tty.input":

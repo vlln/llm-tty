@@ -39,20 +39,11 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 ## TUI
 
-- 当前前端只有一个纯 `stream` 视图
+- 当前前端只有一个 `stream`
 - TUI 只 tail `session/<session_id>/events.jsonl`
-- runtime 不直接驱动 TUI；它只写事件
-- `stream` 只回放 `tty.input` / `tty.output` 事件
-- TUI 同时监听 tell 请求；收到 `curl ... tell=...` 的 POST 后，临时开放输入并把回复回传给该 HTTP 请求
-- 用户输入阶段会显示固定前缀 `> `，该前缀不属于提交内容
-- `events.jsonl` 是主记录，按文件顺序保存会话事件
-- `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
-- `events.jsonl` 当前只保留三类事实：
-  - tty 事件：`tty.input` / `tty.output`
-  - context 派生事件：`context.message` / `context.reset`
-  - 生命周期事件：`session.started` / `session.ended` / `runtime.error`
-- `tty.input` 记录的是一次已提交输入的可见文本，包含真实的提交换行；`stream` 只原样回放事件内容
-- 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，因此会自然出现在 `stream` 与 `context` 中
+- 正文只回放 `tty.input` / `tty.output`
+- tell 输入时只额外显示本地前缀 `> `
+- `events.jsonl` 是主记录；`trajectory/context.jsonl` 只是派生视图
 
 ## 运行要求
 
@@ -93,7 +84,6 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 
 ## 交互说明
 
-- 你看到的是单一终端流，不再有 `Agent>` / `User>` 之类的对话标签
 - 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
 - tell 输入态下，`Enter` 提交回复，`Ctrl+J` 插入换行；续行会与 `> ` 前缀对齐
 - 你的输入会通过 HTTP response 返回给前台 `curl`
