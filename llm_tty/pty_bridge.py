@@ -71,7 +71,7 @@ class PTYBridge:
                     return Frame(text=self._decode(chunks), reason="eof")
                 visible = self._strip_pending_echo(chunk)
                 self._append_tty_log(visible)
-                chunks.append(chunk)
+                chunks.append(visible)
                 continue
             if chunks:
                 return Frame(text=self._decode(chunks), reason="idle")

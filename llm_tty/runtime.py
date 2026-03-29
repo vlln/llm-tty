@@ -43,7 +43,6 @@ def run_session(
     ui.post("activity", "tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
-    session_store.append_tty_bytes(render_tty_input(current_prompt, initial_tell))
     context.append_assistant_text(initial_tell)
     ui.post_message("assistant", initial_tell)
     answer = prompt.strip() or wait_for_initial_input(ui)
@@ -70,7 +69,7 @@ def run_session(
                 pending_echo: list[str] = []
                 wait_for_prompt = True
             else:
-                session_store.append_tty_bytes(render_tty_input(current_prompt, reply))
+                session_store.append_tty_bytes(render_tty_input(reply))
                 bridge.send_text(reply)
                 pending_echo = [line for line in reply.strip().splitlines() if line.strip()]
                 wait_for_prompt = False
@@ -171,11 +170,8 @@ def control_bytes(reply: str) -> bytes | None:
     return None
 
 
-def render_tty_input(prompt: str, text: str) -> bytes:
+def render_tty_input(text: str) -> bytes:
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         return b""
-    rendered = []
-    for line in lines:
-        rendered.append(f"{prompt}{line}" if prompt else line)
-    return ("\r\n".join(rendered) + "\r\n").encode("utf-8")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")

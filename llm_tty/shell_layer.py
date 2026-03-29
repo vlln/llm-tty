@@ -64,14 +64,6 @@ def consume_shell_frame(
     frame: Frame,
     pending_echo: list[str],
 ) -> tuple[str, str]:
+    del pending_echo
     text = frame.text
-    if text.strip() and pending_echo:
-        lines = text.splitlines()
-        index = 0
-        while index < len(lines) and pending_echo and lines[index] == pending_echo[0]:
-            pending_echo.pop(0)
-            index += 1
-            while index < len(lines) and not lines[index].strip():
-                index += 1
-        text = "\n".join(lines[index:])
     return text, shell.detect_prompt(text)
