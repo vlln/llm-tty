@@ -27,6 +27,7 @@ class TUI:
         self._running = True
         self._events_offset = 0
         self._stream_offset = 0
+        self._stream_reply_echoes: list[str] = []
         self._assistant_executed = False
         self._control_reply_via_tty = False
 
@@ -246,12 +247,12 @@ class TUI:
             if not raw_line.strip():
                 continue
             event = json.loads(raw_line.decode("utf-8"))
-            if event["type"] not in {"tty.input", "tty.output"}:
+            if event["type"] not in {"tty.input", "tty.output", "control.user_reply"}:
                 continue
             payload = event["data"]
             if not isinstance(payload, dict):
                 continue
-            chunk = render_stream_event(event["type"], payload)
+            chunk = render_stream_event(event["type"], payload, self._stream_reply_echoes)
             if chunk:
                 os.write(stdout_fd, chunk)
         return size
@@ -328,12 +329,19 @@ def display_width(text: str) -> int:
     return width
 
 
-def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
+def render_stream_event(event_type: str, data: dict[str, object], reply_echoes: list[str]) -> bytes:
     text = str(data.get("raw_text") or data.get("text") or "")
     if not text:
         return b""
+    if event_type == "control.user_reply":
+        reply_echoes.append(text)
+        return f"{text}\r\n".encode("utf-8")
     if event_type == "tty.input":
         text = f"{render_visible_input(text)}\r\n"
+    elif event_type == "tty.output":
+        text = suppress_reply_echo(text, reply_echoes)
+        if not text:
+            return b""
     return text.encode("utf-8")
 
 
@@ -343,3 +351,14 @@ def render_visible_input(text: str) -> str:
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
     return visible
+
+
+def suppress_reply_echo(text: str, reply_echoes: list[str]) -> str:
+    if not reply_echoes:
+        return text
+    reply = reply_echoes[0]
+    for prefix in (f"{reply}\r\n", f"{reply}\n", reply):
+        if text.startswith(prefix):
+            reply_echoes.pop(0)
+            return text[len(prefix):]
+    return text
