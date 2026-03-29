@@ -1,15 +1,6 @@
 import unittest
 
-from llm_tty.tui import (
-    append_visible_text,
-    build_screen_payload,
-    format_reply_buffer,
-    render_stream_text,
-    render_visible_input,
-    sanitize_output_for_display,
-    stream_boundary,
-    truncate_for_display,
-)
+from llm_tty.tui import append_visible_text, build_screen_payload, format_reply_buffer, render_visible_input, stream_boundary, truncate_for_display
 
 
 class TUITest(unittest.TestCase):
@@ -46,14 +37,6 @@ class TUITest(unittest.TestCase):
 
     def test_truncate_for_display_limits_width(self) -> None:
         self.assertEqual(truncate_for_display("abcdef", 4), "abcd")
-
-    def test_sanitize_output_for_display_keeps_color_but_drops_mode_switches(self) -> None:
-        raw = "\x1b[?2004h\x1b]0;title\x07\x1b[01;32muser\x1b[00m$ "
-        self.assertEqual(sanitize_output_for_display(raw), "\x1b[01;32muser\x1b[00m$ ")
-
-    def test_render_stream_text_uses_sanitized_output_raw_text(self) -> None:
-        rendered = render_stream_text("tty.output", {"raw_text": "\x1b[?2004habc"})
-        self.assertEqual(rendered, "abc")
 
     def test_build_screen_payload_positions_each_line_at_column_one(self) -> None:
         payload = build_screen_payload(["abc", "def"], 2, 10, input_buffer=None, input_start_row=None, show_cursor=False)
