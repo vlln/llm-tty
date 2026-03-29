@@ -48,7 +48,6 @@ def run_session(
         answer = prompt.strip()
     else:
         context.append_assistant_text(initial_tell)
-        session_store.append_event("system.output", {"text": initial_tell})
         bridge.send_text(initial_tell)
         initial_output, current_prompt, exit_code = read_turn(
             bridge,

@@ -37,16 +37,15 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 ## TUI
 
-- 默认视图是对话式 `dialog`
-- 按 `Ctrl+O` 切换到 `stream`
-- `dialog` 和 `stream` 都直接 tail `session/<session_id>/events.jsonl`
+- 当前前端只有一个纯 `stream` 视图
+- TUI 只 tail `session/<session_id>/events.jsonl`
 - runtime 不直接驱动 TUI；它只写事件，并通过独立输入通道等待用户回复
-- `stream` 会暂时离开 curses，直接回放 `session/<session_id>/events.jsonl` 中的 `tty.input` / `tty.output` 事件
-- `stream` 不显示 `control.ask_user` / `control.user_reply` 这类宿主控制事件，只显示真实 tty 输入输出
+- `stream` 只回放 `tty.input` / `tty.output` 事件
+- `control.ask_user` / `control.user_reply` 不进入 `stream`；它们只用于解锁本地输入并把回复通过 HTTP 返回给前台的 `curl`
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 - `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
-- 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，但在 `dialog` 中归类为 `System>`，不算 LLM 输出
+- 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，因此会自然出现在 `stream` 与 `context` 中
 
 ## 运行要求
 
@@ -87,10 +86,10 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 
 ## 交互说明
 
-- `Agent>` 下的普通文本是模型原始回复
-- `Agent>` 下带 `│` / `└` 前缀的是 tty 输出，以及通过 `curl ... tell=...` 触发的用户回复
-- 底部显示 `input>` 时，表示当前轮到用户输入
-- 底部显示 `agent running; input locked` 时，表示代理正在自治执行
+- 你看到的是单一终端流，不再有 `Agent>` / `User>` 之类的对话标签
+- 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
+- 你的输入会通过 HTTP response 返回给前台 `curl`
+- 最终进入 `stream` 的，仍然只有真实 `tty.input` / `tty.output`
 
 ## 项目结构
 
@@ -112,8 +111,8 @@ llm_tty/
 - 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
 - 会话内置一个本地 `127.0.0.1:9595` tell endpoint
 - 当前帧分隔主要依赖静默超时
-- 默认前端只有 `curses` TUI
-- `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能与对话视图不同步
+- 默认前端是单一 stream TUI
+- `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能表现异常
 
 ## 文档
 
