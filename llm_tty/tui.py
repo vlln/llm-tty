@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import base64
-import codecs
 import curses
-import json
 import os
 import queue
 import select
@@ -17,9 +14,9 @@ from pathlib import Path
 
 
 class TUI:
-    def __init__(self, session_id: str, stream_path: Path) -> None:
+    def __init__(self, session_id: str, tty_log_path: Path) -> None:
         self.session_id = session_id
-        self.stream_path = stream_path
+        self.tty_log_path = tty_log_path
         self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
         self._answers: "queue.Queue[str]" = queue.Queue()
         self._lines: list[tuple[str, str, str]] = []
@@ -189,18 +186,18 @@ class TUI:
         stdin_fd = sys.stdin.fileno()
         stdout_fd = sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
-        input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         offset = 0
+
         curses.def_prog_mode()
         curses.endwin()
         tty.setraw(stdin_fd)
 
         try:
             os.write(stdout_fd, b"\x1b[2J\x1b[H")
-            offset = self._flush_stream_events(stdout_fd, offset)
+            offset = self._flush_tty_log(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._drain_events()
-                offset = self._flush_stream_events(stdout_fd, offset)
+                offset = self._flush_tty_log(stdout_fd, offset)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -214,20 +211,15 @@ class TUI:
                     if not self._prompt:
                         continue
                     if byte in {0x0D, 0x0A}:
-                        answer = self._input_buffer
-                        self._append_stream_event("user", f"{answer}\r\n".encode("utf-8"))
-                        self._answers.put(answer)
+                        self._answers.put(self._input_buffer)
                         self._prompt = ""
                         self._input_buffer = ""
-                        input_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
                         continue
                     if byte in {0x08, 0x7F}:
-                        if self._input_buffer:
-                            self._input_buffer = self._input_buffer[:-1]
+                        self._input_buffer = self._input_buffer[:-1]
                         continue
-                    char = input_decoder.decode(bytes([byte]), final=False)
-                    if char:
-                        self._input_buffer += char
+                    if 32 <= byte <= 126 or byte >= 128:
+                        self._input_buffer += bytes([byte]).decode("utf-8", errors="ignore")
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             curses.reset_prog_mode()
@@ -236,31 +228,20 @@ class TUI:
             stdscr.erase()
             stdscr.refresh()
 
-    def _flush_stream_events(self, stdout_fd: int, offset: int) -> int:
-        if not self.stream_path.exists():
+    def _flush_tty_log(self, stdout_fd: int, offset: int) -> int:
+        if not self.tty_log_path.exists():
             return offset
-        size = self.stream_path.stat().st_size
+        size = self.tty_log_path.stat().st_size
         if size < offset:
             offset = 0
         if size == offset:
             return offset
-        with self.stream_path.open("rb") as fh:
+        with self.tty_log_path.open("rb") as fh:
             fh.seek(offset)
-            raw = fh.read()
-        offset = size
-        for line in raw.splitlines():
-            if not line.strip():
-                continue
-            record = json.loads(line.decode("utf-8"))
-            owner = record["owner"]
-            data = base64.b64decode(record["data"])
-            self._write_stream_event(stdout_fd, owner, data)
-        return offset
-
-    def _write_stream_event(self, stdout_fd: int, owner: str, data: bytes) -> None:
-        del owner
+            data = fh.read()
         if data:
             os.write(stdout_fd, data)
+        return size
 
     def _handle_dialog_key(self, key: object) -> None:
         if key == "\x0f":
@@ -269,9 +250,7 @@ class TUI:
         if not self._prompt:
             return
         if key in ("\n", "\r", curses.KEY_ENTER):
-            answer = self._input_buffer
-            self._answers.put(answer)
-            self._append_stream_event("user", f"{answer}\r\n".encode("utf-8"))
+            self._answers.put(self._input_buffer)
             self._prompt = ""
             self._input_buffer = ""
             return
@@ -306,16 +285,6 @@ class TUI:
             for line in lines:
                 self._lines.append((role, "body", line))
         self._lines.append(("spacer", "spacer", ""))
-
-    def _append_stream_event(self, owner: str, data: bytes) -> None:
-        if not data:
-            return
-        record = {
-            "owner": owner,
-            "data": base64.b64encode(data).decode("ascii"),
-        }
-        with self.stream_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def _should_merge_with_previous(self) -> bool:
         for role, _, _ in reversed(self._lines):

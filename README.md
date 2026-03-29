@@ -39,9 +39,8 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 - 默认视图是对话式 `dialog`
 - 按 `Ctrl+O` 切换到 `stream`
-- `stream` 会暂时离开 curses，直接把会话事件流回放到真实终端
-- `session/<session_id>/tty.log` 只保存 pty 原始输出，保留 ANSI 控制序列
-- `session/<session_id>/stream.jsonl` 额外记录 `LLM/USR/TTY` 事件，用于重建完整瀑布流
+- `stream` 会暂时离开 curses，直接回放 `session/<session_id>/tty.log`
+- `tty.log` 只保存 pty 原始输出，保留 ANSI 控制序列
 
 ## 运行要求
 

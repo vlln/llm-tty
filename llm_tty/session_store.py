@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,8 +23,6 @@ class SessionStore:
         self.context_path = self.trajectory_dir / "context.jsonl"
         self.tty_log_path = self.session_dir / "tty.log"
         self.tty_log_path.touch()
-        self.stream_path = self.session_dir / "stream.jsonl"
-        self.stream_path.touch()
         self._snapshot_index = self._detect_snapshot_index()
 
     def append_message(self, role: str, content: str) -> None:
@@ -42,17 +39,6 @@ class SessionStore:
             return
         with self.tty_log_path.open("ab") as fh:
             fh.write(data)
-
-    def append_stream_event(self, owner: str, data: bytes) -> None:
-        if not data:
-            return
-        record = {
-            "owner": owner,
-            "data": base64.b64encode(data).decode("ascii"),
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
-        with self.stream_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def rotate_context(self, messages: list[dict[str, str]]) -> None:
         if self.context_path.exists():
