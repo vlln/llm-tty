@@ -111,9 +111,7 @@ def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
     if not text:
         return b""
     if event_type == "tty.input":
-        text = render_visible_input(text).replace("\n", "\r\n")
-        if not text.endswith("\r\n"):
-            text = f"{text}\r\n"
+        text = render_visible_input(text)
     return text.encode("utf-8")
 
 
