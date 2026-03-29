@@ -145,6 +145,7 @@ def wait_for_initial_input(input_reader: Callable[[str], str], session_store: Se
     session_store.append_event("control.ask_user", {"text": "已就绪，请下达任务。"})
     set_phase(session_store, "waiting-user")
     answer = input_reader("已就绪，请下达任务。")
+    session_store.append_event("tty.output", {"text": f"{answer}\n", "raw_text": f"{answer}\r\n"})
     session_store.append_event("control.user_reply", {"text": answer})
     return answer
 

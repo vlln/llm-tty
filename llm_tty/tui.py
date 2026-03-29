@@ -210,7 +210,6 @@ class TUI:
                     if not self._prompt:
                         continue
                     if byte in {0x0D, 0x0A}:
-                        os.write(stdout_fd, b"\r\n")
                         self._answers.put(self._input_buffer)
                         self._prompt = ""
                         self._input_buffer = ""
@@ -218,14 +217,12 @@ class TUI:
                     if byte in {0x08, 0x7F}:
                         if self._input_buffer:
                             self._input_buffer = self._input_buffer[:-1]
-                            os.write(stdout_fd, b"\b \b")
                         continue
                     if 32 <= byte <= 126 or byte >= 128:
                         char = bytes([byte]).decode("utf-8", errors="ignore")
                         if not char:
                             continue
                         self._input_buffer += char
-                        os.write(stdout_fd, bytes([byte]))
         finally:
             self._stream_offset = offset
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
