@@ -212,24 +212,13 @@ class TUI:
         os.write(stdout_fd, payload.encode("utf-8"))
 
     def _render_status(self, stdout_fd: int) -> None:
-        if not self._llm_active:
-            return
-        frame = "|/-\\"[self._spinner_index % 4]
-        self._spinner_index += 1
-        self._write_status(stdout_fd, f"Thinking {frame}")
+        return
 
     def _clear_status(self, stdout_fd: int) -> None:
-        self._write_status(stdout_fd, "")
+        return
 
     def _write_status(self, stdout_fd: int, text: str) -> None:
-        try:
-            lines = os.get_terminal_size(stdout_fd).lines
-        except OSError:
-            return
-        if lines < 1:
-            return
-        payload = f"\x1b[s\x1b[{lines};1H\x1b[2K{text}\x1b[u"
-        os.write(stdout_fd, payload.encode("utf-8"))
+        return
 
     def _reserve_status_line(self, stdout_fd: int) -> None:
         return
