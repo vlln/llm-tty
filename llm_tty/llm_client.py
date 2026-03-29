@@ -60,13 +60,3 @@ class LLMClient:
             return body["choices"][0]["message"]["content"].strip()
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"unexpected response payload: {body!r}") from exc
-
-    def summarize(self, messages: list[dict[str, str]], compact_prompt: str) -> str:
-        summary_messages = [
-            {
-                "role": "system",
-                "content": compact_prompt,
-            },
-            *messages,
-        ]
-        return self.complete(summary_messages)

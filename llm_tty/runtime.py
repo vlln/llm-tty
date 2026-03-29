@@ -27,7 +27,7 @@ def run_session(
     compact_prompt = (project_root / "COMPACT.md").read_text(encoding="utf-8").strip()
     client = LLMClient()
     context = ContextManager(
-        summarize_fn=lambda messages: client.summarize(messages, compact_prompt),
+        summarize_fn=lambda messages: client.complete([{"role": "system", "content": compact_prompt}, *messages]),
         session_store=session_store,
         initial_messages=[{"role": "system", "content": system_prompt}],
     )
