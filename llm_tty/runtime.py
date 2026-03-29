@@ -44,17 +44,33 @@ def run_session(
     set_phase(session_store, "running-tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
-    context.append_assistant_text(initial_tell)
-    session_store.append_event("assistant.output", {"text": initial_tell})
-    answer = prompt.strip() or wait_for_initial_input(input_reader, session_store)
+    if prompt.strip():
+        answer = prompt.strip()
+    else:
+        session_store.append_event("system.output", {"text": initial_tell})
+        bridge.send_text(initial_tell)
+        initial_output, current_prompt, exit_code = read_turn(
+            bridge,
+            current_prompt,
+            target.shell,
+            wait_for_prompt=True,
+        )
+        if initial_output.strip():
+            context.append_user_text(initial_output)
+        if exit_code is not None:
+            set_phase(session_store, "done")
+            session_store.append_event("session.ended", {"exit_code": exit_code})
+            return exit_code
+        answer = ""
 
     try:
-        session_store.append_event("user.input", {"text": answer})
-        if answer.strip() == "/exit":
-            set_phase(session_store, "stopped")
-            session_store.append_event("session.ended", {"exit_code": 0})
-            return 0
-        context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
+        if answer:
+            session_store.append_event("user.input", {"text": answer})
+            if answer.strip() == "/exit":
+                set_phase(session_store, "stopped")
+                session_store.append_event("session.ended", {"exit_code": 0})
+                return 0
+            context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
         while True:
             try:
@@ -138,14 +154,6 @@ def read_turn(
                     continue
             break
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
-
-
-def wait_for_initial_input(input_reader: Callable[[str], str], session_store: SessionStore) -> str:
-    session_store.append_event("control.ask_user", {"text": "已就绪，请下达任务。"})
-    set_phase(session_store, "waiting-user")
-    answer = input_reader("已就绪，请下达任务。")
-    session_store.append_event("control.user_reply", {"text": answer})
-    return answer
 
 
 def ask_user(input_reader: Callable[[str], str], session_store: SessionStore, message: str) -> str:

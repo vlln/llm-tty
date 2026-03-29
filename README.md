@@ -46,6 +46,7 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 - `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
+- 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，但在 `dialog` 中归类为 `System>`，不算 LLM 输出
 
 ## 运行要求
 
