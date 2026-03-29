@@ -44,7 +44,7 @@ class PTYBridge:
         pid, master_fd = pty.fork()
         if pid == 0:
             attrs = termios.tcgetattr(0)
-            attrs[3] &= ~(termios.ECHO | termios.ECHONL)
+            attrs[3] &= ~termios.ECHO
             termios.tcsetattr(0, termios.TCSANOW, attrs)
             child_env = os.environ.copy()
             child_env.update(self.env)
