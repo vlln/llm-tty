@@ -39,8 +39,9 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 
 - 默认视图是对话式 `dialog`
 - 按 `Ctrl+O` 切换到 `stream`
-- `stream` 会暂时离开 curses，直接回放 `session/<session_id>/tty.log`
-- `tty.log` 只保存 pty 原始输出，保留 ANSI 控制序列
+- `stream` 会暂时离开 curses，直接回放 `session/<session_id>/events.jsonl` 中的 `tty.input` / `tty.output` 事件
+- `events.jsonl` 是主记录，按文件顺序保存会话事件
+- `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 
 ## 运行要求
 
@@ -98,7 +99,7 @@ llm_tty/
   llm_client.py    # OpenAI-compatible chat completion client
   context.py       # conversation 追加与压缩
   tui.py           # curses TUI
-  session_store.py # 轨迹持久化
+  session_store.py # events.jsonl / context.jsonl 持久化
 ```
 
 ## 已知限制

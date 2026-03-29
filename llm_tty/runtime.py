@@ -19,6 +19,7 @@ def run_session(
     session_store: SessionStore,
 ) -> int:
     target = apply_shell_layer(resolve_target(command))
+    session_store.append_event("session.started", {"command": target.command})
     system_prompt = read_text(project_root / "SYSTEM.md")
     compact_prompt = read_text(project_root / "COMPACT.md")
     client = LLMClient()
@@ -28,7 +29,7 @@ def run_session(
         initial_messages=[{"role": "system", "content": system_prompt}],
         persist_initial_messages=True,
     )
-    tell_server = TellServer(ask_user=lambda message: ask_user(ui, message))
+    tell_server = TellServer(ask_user=lambda message: ask_user(ui, session_store, message))
     tell_server.start()
     tell_url = f"127.0.0.1:{tell_server.port}"
     initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
@@ -36,7 +37,7 @@ def run_session(
     bridge = PTYBridge(
         command=target.command,
         env=target.env,
-        tty_log_path=session_store.tty_log_path,
+        event_writer=session_store.append_event,
     )
     bridge.start()
     ui.post("status", "running")
@@ -44,13 +45,16 @@ def run_session(
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
     context.append_assistant_text(initial_tell)
+    session_store.append_event("assistant.output", {"text": initial_tell})
     ui.post_message("assistant", initial_tell)
-    answer = prompt.strip() or wait_for_initial_input(ui)
+    answer = prompt.strip() or wait_for_initial_input(ui, session_store)
 
     try:
         ui.post_message("user", answer)
+        session_store.append_event("user.input", {"text": answer})
         if answer.strip() == "/exit":
             ui.post("status", "stopped")
+            session_store.append_event("session.ended", {"exit_code": 0})
             return 0
         context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
 
@@ -60,8 +64,10 @@ def run_session(
             except RuntimeError as exc:
                 ui.post_message("error", str(exc))
                 ui.post("status", "failed")
+                session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
                 return 1
             context.append_assistant_text(reply)
+            session_store.append_event("assistant.output", {"text": reply})
             ui.post_message("assistant", reply)
             control = control_bytes(reply)
             if control is not None:
@@ -86,6 +92,7 @@ def run_session(
                 context.append_user_text(shell_output)
             if exit_code is not None:
                 ui.post("status", f"done exit={exit_code}")
+                session_store.append_event("session.ended", {"exit_code": exit_code})
                 return exit_code
     finally:
         bridge.terminate()
@@ -143,16 +150,23 @@ def read_turn(
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
 
 
-def wait_for_initial_input(ui: object) -> str:
+def wait_for_initial_input(ui: object, session_store: SessionStore) -> str:
+    session_store.append_event("control.ask_user", {"text": "已就绪，请下达任务。"})
     ui.post("status", "waiting-user")
     ui.post("activity", "user")
-    return ui.wait_for_user_turn("已就绪，请下达任务。")
+    answer = ui.wait_for_user_turn("已就绪，请下达任务。")
+    session_store.append_event("control.user_reply", {"text": answer})
+    return answer
 
 
-def ask_user(ui: object, message: str) -> str:
+def ask_user(ui: object, session_store: SessionStore, message: str) -> str:
+    session_store.append_event("control.ask_user", {"text": message})
     ui.post("status", "waiting-user")
     ui.post("activity", "user")
-    return ui.wait_for_user_turn(message)
+    answer = ui.wait_for_user_turn(message)
+    session_store.append_event("user.input", {"text": answer})
+    session_store.append_event("control.user_reply", {"text": answer})
+    return answer
 
 
 def read_text(path: Path) -> str:

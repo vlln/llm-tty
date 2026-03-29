@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
-from pathlib import Path
 import pty
 import re
 import select
 import signal
 import time
+from typing import Callable
 
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -25,13 +25,13 @@ class PTYBridge:
         self,
         command: list[str],
         env: dict[str, str] | None = None,
-        tty_log_path: Path | None = None,
+        event_writer: Callable[[str, dict[str, object]], None] | None = None,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
     ) -> None:
         self.command = command
         self.env = env or {}
-        self.tty_log_path = tty_log_path
+        self.event_writer = event_writer
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
         self.pid: int | None = None
@@ -70,7 +70,7 @@ class PTYBridge:
                 if not chunk:
                     return Frame(text=self._decode(chunks), reason="eof")
                 visible = self._strip_pending_echo(chunk)
-                self._append_tty_log(visible)
+                self._record_event("tty.output", visible)
                 chunks.append(visible)
                 continue
             if chunks:
@@ -83,12 +83,14 @@ class PTYBridge:
             raise RuntimeError("pty bridge not started")
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
         self._pending_echo.extend(payload)
+        self._record_event("tty.input", payload)
         os.write(self.master_fd, payload)
 
     def send_bytes(self, data: bytes) -> None:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         if data:
+            self._record_event("tty.input", data)
             os.write(self.master_fd, data)
 
     def wait(self) -> int:
@@ -132,13 +134,12 @@ class PTYBridge:
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
 
-    def _append_tty_log(self, chunk: bytes) -> None:
-        if self.tty_log_path is None:
+    def _record_event(self, event_type: str, chunk: bytes) -> None:
+        if self.event_writer is None:
             return
         if not chunk:
             return
-        with self.tty_log_path.open("ab") as fh:
-            fh.write(chunk)
+        self.event_writer(event_type, {"text": chunk.decode("utf-8", errors="replace")})
 
     def _strip_pending_echo(self, chunk: bytes) -> bytes:
         if not chunk or not self._pending_echo:

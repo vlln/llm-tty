@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import curses
+import json
 import os
 import queue
 import select
@@ -14,9 +15,9 @@ from pathlib import Path
 
 
 class TUI:
-    def __init__(self, session_id: str, tty_log_path: Path) -> None:
+    def __init__(self, session_id: str, events_path: Path) -> None:
         self.session_id = session_id
-        self.tty_log_path = tty_log_path
+        self.events_path = events_path
         self._events: "queue.Queue[tuple[str, str, str]]" = queue.Queue()
         self._answers: "queue.Queue[str]" = queue.Queue()
         self._lines: list[tuple[str, str, str]] = []
@@ -194,10 +195,10 @@ class TUI:
 
         try:
             os.write(stdout_fd, b"\x1b[2J\x1b[H")
-            offset = self._flush_tty_log(stdout_fd, offset)
+            offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._drain_events()
-                offset = self._flush_tty_log(stdout_fd, offset)
+                offset = self._flush_events(stdout_fd, offset)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -235,19 +236,26 @@ class TUI:
             stdscr.erase()
             stdscr.refresh()
 
-    def _flush_tty_log(self, stdout_fd: int, offset: int) -> int:
-        if not self.tty_log_path.exists():
+    def _flush_events(self, stdout_fd: int, offset: int) -> int:
+        if not self.events_path.exists():
             return offset
-        size = self.tty_log_path.stat().st_size
+        size = self.events_path.stat().st_size
         if size < offset:
             offset = 0
         if size == offset:
             return offset
-        with self.tty_log_path.open("rb") as fh:
+        with self.events_path.open("rb") as fh:
             fh.seek(offset)
             data = fh.read()
-        if data:
-            os.write(stdout_fd, data)
+        for raw_line in data.splitlines():
+            if not raw_line.strip():
+                continue
+            event = json.loads(raw_line.decode("utf-8"))
+            if event["type"] not in {"tty.input", "tty.output"}:
+                continue
+            text = event["data"].get("text", "")
+            if text:
+                os.write(stdout_fd, text.encode("utf-8"))
         return size
 
     def _handle_dialog_key(self, key: object) -> None:

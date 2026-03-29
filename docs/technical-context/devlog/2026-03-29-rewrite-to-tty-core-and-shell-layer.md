@@ -11,15 +11,15 @@
 - 重写 `runtime.py`，只编排 tty session
 - `SYSTEM.md` 改回 tty-first 语义
 - CLI 新增 `--command`，允许显式指定前台程序
-- 新增 `session/<session_id>/tty.log`，持久化 pty 原始输出
-- `Ctrl+O` 的 `stream` 视图改为退出 curses，直接回放 `tty.log`
+- 新增 `session/<session_id>/events.jsonl`，作为会话主事件流
+- `Ctrl+O` 的 `stream` 视图改为退出 curses，直接回放事件流中的 `tty.input` / `tty.output`
 
 ## 当前状态
 
 - `bash`：支持 shell layer
 - `python -q` 等其他程序：只走 tty core
 - 用户通信：通过本地 HTTP tell endpoint + `curl`
-- `stream`：只消费 `tty.log`，不再是对话消息投影
+- `stream`：只消费事件流里的 `tty.*`，不再是对话消息投影
 
 ## 验证
 
