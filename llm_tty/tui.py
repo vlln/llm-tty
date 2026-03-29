@@ -3,6 +3,7 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import re
 import select
 import sys
 import termios
@@ -11,6 +12,10 @@ import tty
 from pathlib import Path
 
 from .tell_server import TellHub
+
+
+ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
+ANSI_NON_SGR_CSI_RE = re.compile(r"\x1b\[(?![0-9;]*m)[0-?]*[ -/]*[@-~]")
 
 
 class TUI:
@@ -228,7 +233,10 @@ class TUI:
 
 
 def render_stream_text(event_type: str, data: dict[str, object]) -> str:
-    text = str(data.get("raw_text") or data.get("text") or "")
+    if event_type == "tty.output":
+        text = sanitize_output_for_display(str(data.get("raw_text") or data.get("text") or ""))
+    else:
+        text = str(data.get("raw_text") or data.get("text") or "")
     if not text:
         return ""
     if event_type == "tty.input":
@@ -242,6 +250,12 @@ def render_visible_input(text: str) -> str:
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
     return visible
+
+
+def sanitize_output_for_display(text: str) -> str:
+    text = text.replace("\r\r\n", "\n").replace("\r\n", "\n")
+    text = ANSI_OSC_RE.sub("", text)
+    return ANSI_NON_SGR_CSI_RE.sub("", text)
 
 
 def format_reply_buffer(text: str) -> str:
