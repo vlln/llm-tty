@@ -17,6 +17,7 @@ ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
 
 @dataclass
 class Frame:
+    raw_text: str
     text: str
     reason: str
 
@@ -63,24 +64,29 @@ class PTYBridge:
 
         while True:
             if time.monotonic() >= deadline:
-                return Frame(text=self._decode(chunks), reason="idle")
+                raw_text = self._decode_raw(chunks)
+                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="idle")
             timeout = min(self.idle_timeout_ms / 1000, deadline - time.monotonic())
             readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
             if readable:
                 try:
                     chunk = os.read(self.master_fd, 4096)
                 except OSError:
-                    return Frame(text=self._decode(chunks), reason="eof")
+                    raw_text = self._decode_raw(chunks)
+                    return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
                 if not chunk:
-                    return Frame(text=self._decode(chunks), reason="eof")
+                    raw_text = self._decode_raw(chunks)
+                    return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
                 visible = self._strip_pending_echo(chunk)
                 self._record_event("tty.output", visible)
                 chunks.append(visible)
                 continue
             if chunks:
-                return Frame(text=self._decode(chunks), reason="idle")
+                raw_text = self._decode_raw(chunks)
+                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="idle")
             if self._process_exited():
-                return Frame(text=self._decode(chunks), reason="eof")
+                raw_text = self._decode_raw(chunks)
+                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
 
     def send_text(self, text: str) -> None:
         if self.master_fd is None:
@@ -132,8 +138,10 @@ class PTYBridge:
         self.exit_status = self._decode_status(status)
         return True
 
-    def _decode(self, chunks: list[bytes]) -> str:
-        text = b"".join(chunks).decode("utf-8", errors="replace")
+    def _decode_raw(self, chunks: list[bytes]) -> str:
+        return b"".join(chunks).decode("utf-8", errors="replace")
+
+    def _normalize(self, text: str) -> str:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
@@ -143,7 +151,8 @@ class PTYBridge:
             return
         if not chunk:
             return
-        self.event_writer(event_type, {"text": chunk.decode("utf-8", errors="replace")})
+        raw_text = self._decode_raw([chunk])
+        self.event_writer(event_type, {"text": self._normalize(raw_text), "raw_text": raw_text})
 
     def _strip_pending_echo(self, chunk: bytes) -> bytes:
         if not chunk or not self._pending_echo:

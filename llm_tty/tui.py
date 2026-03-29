@@ -253,7 +253,7 @@ class TUI:
             event = json.loads(raw_line.decode("utf-8"))
             if event["type"] not in {"tty.input", "tty.output"}:
                 continue
-            text = event["data"].get("text", "")
+            text = event["data"].get("raw_text") or event["data"].get("text", "")
             if text:
                 os.write(stdout_fd, render_stream_event(event["type"], text))
         return size
