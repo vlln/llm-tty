@@ -6,6 +6,7 @@ import pty
 import re
 import select
 import signal
+import termios
 import time
 from typing import Callable
 
@@ -42,6 +43,9 @@ class PTYBridge:
     def start(self) -> None:
         pid, master_fd = pty.fork()
         if pid == 0:
+            attrs = termios.tcgetattr(0)
+            attrs[3] &= ~(termios.ECHO | termios.ECHONL)
+            termios.tcsetattr(0, termios.TCSANOW, attrs)
             child_env = os.environ.copy()
             child_env.update(self.env)
             child_env["TERM"] = child_env.get("TERM", "xterm-256color")

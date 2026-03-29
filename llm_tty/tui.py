@@ -255,7 +255,7 @@ class TUI:
                 continue
             text = event["data"].get("text", "")
             if text:
-                os.write(stdout_fd, text.encode("utf-8"))
+                os.write(stdout_fd, render_stream_event(event["type"], text))
         return size
 
     def _handle_dialog_key(self, key: object) -> None:
@@ -337,3 +337,12 @@ def display_width(text: str) -> int:
         else:
             width += 1
     return width
+
+
+def render_stream_event(event_type: str, text: str) -> bytes:
+    if event_type == "tty.input":
+        text = text.replace("\n", "\r\n")
+        text = text.replace("\x03", "^C")
+        text = text.replace("\x04", "^D")
+        text = text.replace("\x1a", "^Z")
+    return text.encode("utf-8")
