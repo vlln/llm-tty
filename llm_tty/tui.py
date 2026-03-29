@@ -24,20 +24,6 @@ class TUI:
         self._spinner_index = 0
         self._reply_rendered_lines = 0
 
-    def read_initial_prompt(self) -> str:
-        stdin_fd = sys.stdin.fileno()
-        stdout_fd = sys.stdout.fileno()
-        saved_mode = termios.tcgetattr(stdin_fd)
-        try:
-            return self._read_buffered_input(
-                stdin_fd,
-                stdout_fd,
-                leading_newline=False,
-                clear_on_submit=False,
-            )
-        finally:
-            termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
-
     def run(self) -> bool:
         try:
             self._run_stream_loop()
