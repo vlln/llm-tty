@@ -39,26 +39,23 @@ class TUITest(unittest.TestCase):
         self.assertEqual(truncate_for_display("abcdef", 4), "abcd")
 
     def test_build_screen_payload_positions_each_line_at_column_one(self) -> None:
-        payload = build_screen_payload(["abc", "def"], 2, 10, input_buffer=None, input_start_row=None, show_cursor=False)
+        payload = build_screen_payload(["abc", "def"], 2, 10, input_buffer=None, show_cursor=False)
         self.assertIn("\x1b[1;1Habc\x1b[K", payload)
         self.assertIn("\x1b[2;1Hdef\x1b[K", payload)
 
-    def test_build_screen_payload_places_input_cursor_at_input_row(self) -> None:
-        payload = build_screen_payload(["body", "> he"], 2, 10, input_buffer="he", input_start_row=2, show_cursor=True)
+    def test_build_screen_payload_places_input_cursor_at_bottom_line(self) -> None:
+        payload = build_screen_payload(["body", "> he"], 2, 10, input_buffer="he", show_cursor=True)
         self.assertIn("\x1b[2;5H\x1b[?25h", payload)
 
-    def test_input_overlay_follows_body_flow(self) -> None:
+    def test_overlay_is_expected_to_be_bottom_aligned(self) -> None:
         body_lines = ["line1"]
         rows = 3
-        input_lines = format_reply_buffer("he").split("\n")
-        overlay_lines: list[str] = []
-        body_height = rows - len(overlay_lines) - len(input_lines)
+        overlay_lines = format_reply_buffer("he").split("\n")
+        body_height = rows - len(overlay_lines)
         visible_body = body_lines[-body_height:]
-        screen_lines = visible_body + input_lines
-        if len(screen_lines) < rows - len(overlay_lines):
-            screen_lines.extend([""] * ((rows - len(overlay_lines)) - len(screen_lines)))
-        screen_lines.extend(overlay_lines)
-        self.assertEqual(screen_lines, ["line1", "> he", ""])
+        body_padding = [""] * max(0, body_height - len(visible_body))
+        screen_lines = visible_body + body_padding + overlay_lines
+        self.assertEqual(screen_lines, ["line1", "", "> he"])
 
 
 if __name__ == "__main__":
