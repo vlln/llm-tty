@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import time
 from pathlib import Path
 
@@ -7,8 +8,15 @@ from .context import ContextManager
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
-from .shell_layer import apply_shell_layer, detect_initial_prompt, read_turn, resolve_target
+from .shell_layer import apply_shell_layer, consume_shell_frame, detect_initial_prompt, resolve_target
 from .tell_server import TellHub, TellServer
+
+
+@dataclass
+class TurnResult:
+    output: str
+    prompt: str
+    exit_code: int | None
 
 
 def run_session(
@@ -115,6 +123,47 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
+
+
+def read_turn(
+    bridge: PTYBridge,
+    shell: object | None,
+    current_prompt: str,
+    expect_prompt: bool = False,
+) -> TurnResult:
+    chunks: list[str] = []
+
+    while True:
+        frame = bridge.read_frame()
+        text = frame.text
+        prompt = ""
+        if shell is not None:
+            text, prompt = consume_shell_frame(shell, frame)
+            current_prompt = prompt or current_prompt
+        if text:
+            chunks.append(text)
+            if shell is not None and prompt:
+                break
+        if frame.reason == "eof":
+            return TurnResult(
+                output="\n".join(part for part in chunks if part.strip()),
+                prompt=current_prompt,
+                exit_code=bridge.wait(),
+            )
+        if frame.reason == "idle":
+            if shell is not None and not prompt:
+                if expect_prompt:
+                    continue
+                if not any(part.strip() for part in chunks):
+                    continue
+            break
+    return TurnResult(
+        output="\n".join(part for part in chunks if part.strip()),
+        prompt=current_prompt,
+        exit_code=None,
+    )
+
+
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 

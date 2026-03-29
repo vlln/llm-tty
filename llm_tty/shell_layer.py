@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
 import shlex
 
-from .pty_bridge import Frame, PTYBridge
+from .pty_bridge import Frame
 
 
 SHELL_PROMPT_RE = re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$")
@@ -17,13 +16,6 @@ class SessionTarget:
     command: list[str]
     env: dict[str, str]
     shell: "ShellLayer | None"
-
-
-@dataclass
-class TurnResult:
-    output: str
-    prompt: str
-    exit_code: int | None
 
 
 class ShellLayer:
@@ -73,42 +65,3 @@ def consume_shell_frame(shell: ShellLayer, frame: Frame) -> tuple[str, str]:
 
 def detect_initial_prompt(shell: ShellLayer | None, text: str) -> str:
     return shell.detect_prompt(text) if shell is not None else ""
-
-
-def read_turn(
-    bridge: PTYBridge,
-    shell: ShellLayer | None,
-    current_prompt: str,
-    expect_prompt: bool = False,
-) -> TurnResult:
-    chunks: list[str] = []
-
-    while True:
-        frame = bridge.read_frame()
-        text = frame.text
-        prompt = ""
-        if shell is not None:
-            text, prompt = consume_shell_frame(shell, frame)
-            current_prompt = prompt or current_prompt
-        if text:
-            chunks.append(text)
-            if shell is not None and prompt:
-                break
-        if frame.reason == "eof":
-            return TurnResult(
-                output="\n".join(part for part in chunks if part.strip()),
-                prompt=current_prompt,
-                exit_code=bridge.wait(),
-            )
-        if frame.reason == "idle":
-            if shell is not None and not prompt:
-                if expect_prompt:
-                    continue
-                if not any(part.strip() for part in chunks):
-                    continue
-            break
-    return TurnResult(
-        output="\n".join(part for part in chunks if part.strip()),
-        prompt=current_prompt,
-        exit_code=None,
-    )
