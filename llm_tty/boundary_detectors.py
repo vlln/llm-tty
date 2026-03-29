@@ -11,19 +11,12 @@ from .pty_bridge import Frame, PTYBridge
 HARD_BOUNDARY_PATTERNS = [
     re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$"),
     re.compile(r"^>>> ?$"),
-    re.compile(r"^\.\.\. ?$"),
-    re.compile(r"^> ?$"),
-    re.compile(r"^\.\.\. ?$"),
     re.compile(r"^sqlite> ?$"),
-    re.compile(r"^\s*\.\.\.> ?$"),
     re.compile(r"^[^>\n]+=> ?$"),
-    re.compile(r"^[^>\n]+-> ?$"),
     re.compile(r"^mysql> ?$"),
-    re.compile(r"^    -> ?$"),
     re.compile(r"^PS .+> ?$"),
     re.compile(r"^[A-Za-z]:\\.*> ?$"),
     re.compile(r"^\(gdb\) ?$"),
-    re.compile(r"^irb\(.*\):\d+:\d+[>*\"] ?$"),
 ]
 
 

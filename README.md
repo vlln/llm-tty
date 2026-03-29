@@ -17,7 +17,7 @@
   - 可选增强层
   - 统一承载边界逻辑
   - 包括通用边界：`idle` / `EOF`
-  - 以及强边界检测，例如 shell prompt、Python `>>>`、Node `>`、SQL prompt
+  - 以及高置信强边界检测，例如 shell prompt、Python `>>>`、SQL 主提示符
 
 这意味着：
 
@@ -113,7 +113,7 @@ llm_tty/
 
 ## 已知限制
 
-- 当前内置了常见 shell、Python、Node、SQL、PowerShell 等 prompt detector
+- 当前只把高置信 ready prompt 当作强边界；continuation prompt 不会直接结束一轮
 - 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
 - 会话内置一个本地 `127.0.0.1:9595` tell endpoint
 - 当前帧分隔主要依赖静默超时
