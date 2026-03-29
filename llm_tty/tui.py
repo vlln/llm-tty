@@ -240,8 +240,6 @@ def render_visible_input(text: str) -> str:
     visible = visible.replace("\x03", "^C")
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
-    if text and text not in {"\x03", "\x04", "\x1a"} and not visible.endswith("\n"):
-        visible += "\n"
     return visible
 
 

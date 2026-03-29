@@ -52,7 +52,7 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
   - tty 事件：`tty.input` / `tty.output`
   - context 派生事件：`context.message` / `context.reset`
   - 生命周期事件：`session.started` / `session.ended` / `runtime.error`
-- `tty.input` 记录的是一次已提交输入的可见文本；`stream` 渲染时会补上提交换行，控制输入如 `^C` 例外
+- `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
 - 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，因此会自然出现在 `stream` 与 `context` 中
 
 ## 运行要求
