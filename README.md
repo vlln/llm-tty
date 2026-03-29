@@ -1,58 +1,40 @@
 # llm-tty
 
-把 LLM 直接接进一个真实的 `tty`。
+`llm-tty` 把一个 LLM 直接接到真实 pty 前面。
 
-项目的本体是 tty，不是某个固定 shell。默认前台程序可以是 `bash`，也可以显式换成 `python`、`sqlite3` 或其他交互程序。宿主只负责把 LLM 的回复写进 pty，并把帧化后的终端输出送回 LLM。
+它启动一个前台交互程序，把模型回复写进该程序，把程序输出再送回模型。默认前台程序是当前 shell，也可以显式换成 `python3 -q`、`sqlite3` 或其他行式 CLI。
 
-## 架构
+## 核心模型
 
-当前实现分两层：
+- `PTYBridge` 负责启动前台程序、读写 pty、按静默窗口切帧
+- `runtime` 负责维护上下文、调用 LLM、把回复送回 pty
+- `boundary_detectors` 负责少量高置信 prompt 检测
+- `TUI` 只显示单一 `stream`，正文只回放真实 `tty.input` / `tty.output`
 
-- `tty core`
-  - 启动任意前台程序
-  - 读写 pty
-  - 按静默超时切帧
-  - 不解释 shell 语义
-- `boundary detectors`
-  - 可选增强层
-  - 统一承载边界逻辑
-  - 包括通用边界：`idle` / `EOF`
-  - 以及高置信强边界检测，例如 shell prompt、Python `>>>`、SQL 主提示符
+这个项目的中心是 `tty`，不是某个特定 shell，也不是聊天式 agent UI。
 
-这意味着：
+## 用户通信
 
-- 默认启用 boundary detector
-- `python -q`、`sqlite3` 等其他程序只走 tty core
-- boundary module 内部同时处理通用边界和强边界
-
-## tell
-
-`tell` 不是系统内建命令，也不是宿主私有协议。
-
-如果模型需要与用户通信，应使用环境里的普通能力，例如：
+模型如果需要把控制权交还给用户，不使用宿主私有命令，而是走本地 HTTP：
 
 ```bash
-curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
+curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
 ```
 
-会话运行期间，`llm-tty` 会在本机启动一个 `127.0.0.1:9595` HTTP endpoint。响应正文就是用户输入。
+运行时会启动一个本地 tell endpoint。`curl` 的响应正文就是用户输入。
 
-## TUI
+当 tell 请求到达时：
 
-- 当前前端只有一个 `stream`
-- TUI 只 tail `session/<session_id>/events.jsonl`
-- 正文只回放 `tty.input` / `tty.output`
-- tell 输入时只额外显示本地前缀 `> `
-- `events.jsonl` 只记录执行事实；`trajectory/context.jsonl` 单独记录会话上下文
+- TUI 临时进入输入态
+- `Enter` 提交
+- `Ctrl+J` 插入换行
+- 输入框首行显示 `> `，续行按该前缀对齐
 
-## 运行要求
+用户输入不会伪造为控制事件；最终进入 `stream` 的仍然只是前台程序自己的 `tty.input` / `tty.output`。
 
-- Linux 或 macOS
-- `python3`
-- 可用的 LLM API key
-- 支持 `curses` 的终端
+## 快速开始
 
-环境变量：
+先准备环境变量：
 
 ```bash
 export LLM_API_KEY=...
@@ -66,54 +48,61 @@ export LLM_BASE_URL=...
 source .env
 ```
 
-## 启动
-
-默认目标程序：
+启动默认 shell 会话：
 
 ```bash
-source .env
 python3 -m llm_tty.main "检查当前环境，然后告诉我你的计划。"
 ```
 
 显式指定前台程序：
 
 ```bash
-source .env
 python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 ```
 
-## 交互说明
+## 运行结果
 
-- 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
-- tell 输入态下，`Enter` 提交回复，`Ctrl+J` 插入换行；续行会与 `> ` 前缀对齐
-- 你的输入会通过 HTTP response 返回给前台 `curl`
-- 最终进入 `stream` 的，仍然只有真实 `tty.input` / `tty.output`
+每次会话都会写到 `session/<session_id>/`：
 
-## 项目结构
+- `events.jsonl`
+  - 执行事实流
+  - 当前只包含 `session.started`、`runtime.error`、`session.ended`、`tty.input`、`tty.output`
+- `trajectory/context.jsonl`
+  - 当前活跃上下文
+  - 供后续 completion / compact 使用
+
+TUI 只 tail `events.jsonl`。
+
+## 代码结构
 
 ```text
 llm_tty/
-  main.py          # CLI 入口
-  runtime.py       # 会话主循环
-  pty_bridge.py    # tty core：启动前台程序、读写 pty、切帧
-  boundary_detectors.py # 强边界检测：prompt 等硬标志
-  llm_client.py    # OpenAI-compatible chat completion client
-  context.py       # conversation 追加与压缩
-  tui.py           # curses TUI
-  session_store.py # events.jsonl / context.jsonl 持久化
+  main.py               # CLI 入口
+  runtime.py            # 会话主循环
+  pty_bridge.py         # pty 启动、读写、切帧
+  boundary_detectors.py # prompt 等强边界检测
+  llm_client.py         # OpenAI-compatible client
+  context.py            # 活跃上下文与 compact
+  tell_server.py        # 本地 tell HTTP endpoint
+  tui.py                # 单一 stream TUI
+  session_store.py      # events / context 持久化
 ```
 
-## 已知限制
+## 运行要求
 
-- 当前只把高置信 ready prompt 当作强边界；continuation prompt 不会直接结束一轮
-- 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
-- 会话内置一个本地 `127.0.0.1:9595` tell endpoint
-- 当前帧分隔主要依赖静默超时
-- 默认前端是单一 stream TUI
-- `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能表现异常
-- `events.jsonl` 不承载上下文消息；用户回复控制也不通过事件协议同步
+- Linux 或 macOS
+- `python3`
+- 支持原始终端模式的交互终端
+- 可用的 OpenAI-compatible API
 
-## 文档
+## 当前边界
+
+- 强边界检测只覆盖少量高置信 prompt
+- 当前更适合 shell、Python REPL、SQLite 这类行式程序
+- 复杂全屏终端程序不保证正确显示
+- tell 依赖前台环境里可用的 HTTP 客户端，例如 `curl`
+
+## 相关文档
 
 - 设计草案：[docs/technical-context/design](/home/vlln/Project/llm-tty/docs/technical-context/design)
 - 架构决策：[docs/technical-context/adr](/home/vlln/Project/llm-tty/docs/technical-context/adr)
