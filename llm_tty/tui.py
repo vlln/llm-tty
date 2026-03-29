@@ -26,6 +26,7 @@ class TUI:
         self._display_mode = "dialog"
         self._running = True
         self._events_offset = 0
+        self._stream_offset = 0
         self._assistant_executed = False
         self._control_reply_via_tty = False
 
@@ -185,7 +186,7 @@ class TUI:
         stdin_fd = sys.stdin.fileno()
         stdout_fd = sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
-        offset = 0
+        offset = self._stream_offset
 
         curses.def_prog_mode()
         curses.endwin()
@@ -226,6 +227,7 @@ class TUI:
                         self._input_buffer += char
                         os.write(stdout_fd, bytes([byte]))
         finally:
+            self._stream_offset = offset
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             curses.reset_prog_mode()
             stdscr.keypad(True)
