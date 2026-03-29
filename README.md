@@ -96,6 +96,7 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 
 - 你看到的是单一终端流，不再有 `Agent>` / `User>` 之类的对话标签
 - 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
+- tell 输入态下，`Enter` 提交回复，`Ctrl+J` 插入换行；续行会与 `> ` 前缀对齐
 - 你的输入会通过 HTTP response 返回给前台 `curl`
 - 最终进入 `stream` 的，仍然只有真实 `tty.input` / `tty.output`
 - LLM 生成阶段底部会有一个短暂 spinner，收到新事件后会自动清掉

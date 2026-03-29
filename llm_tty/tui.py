@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import select
@@ -118,22 +119,59 @@ class TUI:
             os.write(stdout_fd, chunk)
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
-        termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+        decoder = codecs.getincrementaldecoder("utf-8")()
+        buffer = ""
+        tty.setraw(stdin_fd)
+        os.write(stdout_fd, b"\n\x1b[s")
+        self._render_reply_buffer(stdout_fd, buffer)
         try:
-            os.write(stdout_fd, b"\n> ")
-            line = sys.stdin.readline()
-        except KeyboardInterrupt:
-            raise
-        os.write(stdout_fd, b"\x1b[1A\r\x1b[2K\r")
-        self._tell_hub.submit_reply(line.rstrip("\r\n"))
-        self._prompt = ""
+            while True:
+                readable, _, _ = select.select([stdin_fd], [], [], 0.05)
+                if not readable:
+                    continue
+                data = os.read(stdin_fd, 64)
+                if not data:
+                    continue
+                for byte in data:
+                    if byte == 0x03:
+                        raise KeyboardInterrupt
+                    if byte == 0x0D:
+                        self._clear_reply_buffer(stdout_fd)
+                        self._tell_hub.submit_reply(buffer)
+                        self._prompt = ""
+                        return
+                    if byte == 0x0A:
+                        buffer += "\n"
+                        self._render_reply_buffer(stdout_fd, buffer)
+                        continue
+                    if byte in {0x08, 0x7F}:
+                        if buffer:
+                            buffer = buffer[:-1]
+                            self._render_reply_buffer(stdout_fd, buffer)
+                        continue
+                    if byte < 0x20:
+                        continue
+                    chunk = decoder.decode(bytes([byte]), final=False)
+                    if not chunk:
+                        continue
+                    buffer += chunk
+                    self._render_reply_buffer(stdout_fd, buffer)
+        finally:
+            decoder.decode(b"", final=True)
+
+    def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
+        payload = f"\x1b[u\x1b[J{format_reply_buffer(text)}"
+        os.write(stdout_fd, payload.encode("utf-8"))
+
+    def _clear_reply_buffer(self, stdout_fd: int) -> None:
+        os.write(stdout_fd, b"\x1b[u\x1b[J")
 
     def _render_status(self, stdout_fd: int) -> None:
         if not self._llm_active:
             return
         frame = "|/-\\"[self._spinner_index % 4]
         self._spinner_index += 1
-        self._write_status(stdout_fd, f"llm {frame}")
+        self._write_status(stdout_fd, f"Thinking {frame}")
 
     def _clear_status(self, stdout_fd: int) -> None:
         self._write_status(stdout_fd, "")
@@ -175,6 +213,13 @@ def render_visible_input(text: str) -> str:
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
     return visible
+
+
+def format_reply_buffer(text: str) -> str:
+    lines = text.split("\n")
+    if not lines:
+        return "> "
+    return "\n".join(f"> {lines[0]}" if index == 0 else f"  {line}" for index, line in enumerate(lines))
 
 
 def stream_boundary(kind: str, session_id: str) -> bytes:
