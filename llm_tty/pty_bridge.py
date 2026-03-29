@@ -1,106 +1,85 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
+from pathlib import Path
 import pty
+import re
 import select
 import signal
-from typing import Optional
+import time
 
-from .frame import ControlEvent, Frame, normalize_text
-from .shell_runtime import build_shell_runtime_rcfile
+
+ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
+
+
+@dataclass
+class Frame:
+    text: str
+    reason: str
 
 
 class PTYBridge:
     def __init__(
         self,
+        command: list[str],
+        env: dict[str, str] | None = None,
+        tty_log_path: Path | None = None,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
     ) -> None:
+        self.command = command
+        self.env = env or {}
+        self.tty_log_path = tty_log_path
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
-        self.pid: Optional[int] = None
-        self.master_fd: Optional[int] = None
-        self.exit_status: Optional[int] = None
-        self.control_fd: Optional[int] = None
-        self._control_buffer = ""
-        self._runtime_rcfile: Optional[str] = None
+        self.pid: int | None = None
+        self.master_fd: int | None = None
+        self.exit_status: int | None = None
 
     def start(self) -> None:
-        control_read_fd, control_write_fd = os.pipe()
-        os.set_inheritable(control_write_fd, True)
-        self._runtime_rcfile = build_shell_runtime_rcfile(control_write_fd)
         pid, master_fd = pty.fork()
         if pid == 0:
-            os.close(control_read_fd)
-            env = os.environ.copy()
-            env["TERM"] = env.get("TERM", "xterm-256color")
-            os.execvpe("bash", ["bash", "--rcfile", self._runtime_rcfile, "-i"], env)
-
-        os.close(control_write_fd)
+            child_env = os.environ.copy()
+            child_env.update(self.env)
+            child_env["TERM"] = child_env.get("TERM", "xterm-256color")
+            os.execvpe(self.command[0], self.command, child_env)
         self.pid = pid
         self.master_fd = master_fd
-        self.control_fd = control_read_fd
         os.set_blocking(master_fd, False)
-        os.set_blocking(control_read_fd, False)
 
     def read_frame(self) -> Frame:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
-        if self.control_fd is None:
-            raise RuntimeError("control bridge not started")
 
         chunks: list[bytes] = []
-        control_events: list[ControlEvent] = []
-        deadline = self._now() + self.max_frame_ms / 1000
-        reason = "idle"
+        deadline = time.monotonic() + self.max_frame_ms / 1000
 
         while True:
-            if self._now() >= deadline:
-                reason = "idle"
-                break
-            timeout = max(0.0, min(self.idle_timeout_ms / 1000, deadline - self._now()))
-            readable, _, _ = select.select([self.master_fd, self.control_fd], [], [], timeout)
+            if time.monotonic() >= deadline:
+                return Frame(text=self._decode(chunks), reason="idle")
+            timeout = min(self.idle_timeout_ms / 1000, deadline - time.monotonic())
+            readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
             if readable:
-                if self.control_fd in readable:
-                    try:
-                        chunk = os.read(self.control_fd, 4096)
-                    except OSError:
-                        chunk = b""
-                    if chunk:
-                        control_events.extend(self._decode_control_events(chunk))
-                if self.master_fd in readable:
-                    try:
-                        chunk = os.read(self.master_fd, 4096)
-                    except OSError:
-                        reason = "eof"
-                        break
-                    if not chunk:
-                        reason = "eof"
-                        break
-                    chunks.append(chunk)
-                if self._now() >= deadline:
-                    reason = "idle"
-                    break
+                try:
+                    chunk = os.read(self.master_fd, 4096)
+                except OSError:
+                    return Frame(text=self._decode(chunks), reason="eof")
+                if not chunk:
+                    return Frame(text=self._decode(chunks), reason="eof")
+                self._append_tty_log(chunk)
+                chunks.append(chunk)
                 continue
-
             if chunks:
-                reason = "idle"
-                break
-            if control_events:
-                continue
-
-            if self._shell_exited():
-                reason = "eof"
-                break
-
-        text = normalize_text(b"".join(chunks).decode("utf-8", errors="replace"))
-        return Frame(text=text, reason=reason, control_events=control_events)
+                return Frame(text=self._decode(chunks), reason="idle")
+            if self._process_exited():
+                return Frame(text=self._decode(chunks), reason="eof")
 
     def send_text(self, text: str) -> None:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
-        payload = text if text.endswith("\n") else f"{text}\n"
-        os.write(self.master_fd, payload.encode("utf-8"))
+        os.write(self.master_fd, (text if text.endswith("\n") else f"{text}\n").encode("utf-8"))
 
     def wait(self) -> int:
         if self.exit_status is not None:
@@ -112,46 +91,42 @@ class PTYBridge:
         return self.exit_status
 
     def terminate(self) -> None:
-        if self.pid is not None:
-            try:
-                os.kill(self.pid, signal.SIGHUP)
-            except ProcessLookupError:
-                pass
+        if self.pid is None:
+            return
+        try:
+            os.kill(self.pid, signal.SIGHUP)
+        except ProcessLookupError:
+            pass
 
     def close(self) -> None:
-        if self.master_fd is not None:
-            try:
-                os.close(self.master_fd)
-            except OSError:
-                pass
-            self.master_fd = None
-        if self.control_fd is not None:
-            try:
-                os.close(self.control_fd)
-            except OSError:
-                pass
-            self.control_fd = None
-        if self._runtime_rcfile is not None:
-            try:
-                os.unlink(self._runtime_rcfile)
-            except FileNotFoundError:
-                pass
-            self._runtime_rcfile = None
+        if self.master_fd is None:
+            return
+        try:
+            os.close(self.master_fd)
+        except OSError:
+            pass
+        self.master_fd = None
 
-    def _shell_exited(self) -> bool:
+    def _process_exited(self) -> bool:
         if self.pid is None:
             return True
         result, status = os.waitpid(self.pid, os.WNOHANG)
-        if result == self.pid:
-            self.exit_status = self._decode_status(status)
-            return True
-        return False
+        if result != self.pid:
+            return False
+        self.exit_status = self._decode_status(status)
+        return True
 
-    @staticmethod
-    def _now() -> float:
-        import time
+    def _decode(self, chunks: list[bytes]) -> str:
+        text = b"".join(chunks).decode("utf-8", errors="replace")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = ANSI_OSC_RE.sub("", text)
+        return ANSI_CSI_RE.sub("", text)
 
-        return time.monotonic()
+    def _append_tty_log(self, chunk: bytes) -> None:
+        if self.tty_log_path is None:
+            return
+        with self.tty_log_path.open("ab") as fh:
+            fh.write(chunk)
 
     @staticmethod
     def _decode_status(status: int) -> int:
@@ -160,19 +135,3 @@ class PTYBridge:
         if os.WIFSIGNALED(status):
             return 128 + os.WTERMSIG(status)
         return 1
-
-    def _decode_control_events(self, chunk: bytes) -> list[ControlEvent]:
-        self._control_buffer += chunk.decode("utf-8", errors="replace")
-        lines = self._control_buffer.splitlines(keepends=True)
-        events: list[ControlEvent] = []
-
-        if lines and not lines[-1].endswith("\n"):
-            self._control_buffer = lines.pop()
-        else:
-            self._control_buffer = ""
-
-        for line in lines:
-            raw = line.rstrip("\r\n")
-            if raw.startswith("TELL\t"):
-                events.append(ControlEvent(kind="tell", message=raw[5:]))
-        return events

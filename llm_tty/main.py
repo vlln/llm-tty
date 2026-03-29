@@ -4,7 +4,6 @@ import argparse
 import threading
 from pathlib import Path
 
-from .prompt_loader import load_prompt_file
 from .runtime import run_session
 from .session_store import SessionStore, generate_session_id
 from .tui import TUI
@@ -16,6 +15,7 @@ def parse_args() -> argparse.Namespace:
         usage="llm-tty [options] [prompt]",
         description="llm-tty - starts an interactive session by default",
     )
+    parser.add_argument("--command", help="Program to run inside the tty")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     return parser.parse_args()
 
@@ -23,12 +23,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     project_root = Path(__file__).resolve().parent.parent
-    system_prompt = load_prompt_file(project_root / "SYSTEM.md")
-    compact_prompt = load_prompt_file(project_root / "COMPACT.md")
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
 
-    ui = TUI(session_id=session_id)
+    ui = TUI(session_id=session_id, tty_log_path=session_store.tty_log_path)
     holder: dict[str, int] = {"exit_code": 1}
     error_holder: dict[str, BaseException] = {}
 
@@ -37,10 +35,10 @@ def main() -> int:
             ui.post("status", "starting")
             holder["exit_code"] = run_session(
                 prompt=args.prompt or "",
+                command=args.command,
+                project_root=project_root,
                 ui=ui,
                 session_store=session_store,
-                system_prompt=system_prompt,
-                compact_prompt=compact_prompt,
             )
         except BaseException as exc:
             error_holder["error"] = exc
@@ -59,5 +57,7 @@ def main() -> int:
     if "error" in error_holder:
         raise error_holder["error"]
     return holder["exit_code"]
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

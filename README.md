@@ -1,65 +1,55 @@
 # llm-tty
 
-把 LLM 直接接进一个真实的 `tty`，让它像人一样坐在终端前操作 shell。
+把 LLM 直接接进一个真实的 `tty`。
 
-项目刻意不做 tool schema、函数调用封装、命令白名单或额外 agent 抽象。模型看到的是 shell 输出，模型回复会被直接作为键盘输入写回 pty。
+项目的本体是 tty，不是某个固定 shell。默认前台程序可以是 `bash`，也可以显式换成 `python`、`sqlite3` 或其他交互程序。宿主只负责把 LLM 的回复写进 pty，并把帧化后的终端输出送回 LLM。
 
-## 当前实现
+## 架构
 
-- 后端：Python 标准库 `pty` + `urllib`
-- 前端：`curses` TUI
-- shell：交互式 `bash`
-- 人机切换协议：启动 session 时向 shell 注入 `tell` function
-- 会话轨迹：落盘到 `session/<session_id>/trajectory/context.jsonl`
+当前实现分两层：
 
-## 工作方式
+- `tty core`
+  - 启动任意前台程序
+  - 读写 pty
+  - 按静默超时切帧
+  - 不解释 shell 语义
+- `shell layer`
+  - 可选增强层
+  - 只在支持的 shell 上启用少量启发式
+  - 目前只做 prompt 检测与 echo 剥离
 
-主循环大致如下：
+这意味着：
 
-1. 启动交互式 `bash`
-2. 读取 pty 输出，直到 prompt 出现或短暂无输出
-3. 把 shell 输出追加进上下文
-4. 调用 LLM chat completion
-5. 若回复是 `tell "..."`，把控制权交还给用户
-6. 否则把回复直接写回 pty，继续下一轮
+- 默认 `bash` 会启用 shell layer
+- `python -q`、`sqlite3` 等其他程序只走 tty core
 
-`tell` 是当前唯一的人机切换命令。它不是宿主对 LLM 文本的特殊解析，而是在启动 shell 时注入的真正 shell function；函数通过独立控制管道把消息发回宿主，再由 runtime 通知 TUI。
+## tell
 
-用法：
+`tell` 不是系统内建命令，也不是宿主私有协议。
 
-- `tell "请提供下一步目标"`：暂停代理，等待用户输入
-- `tell "问题已定位，建议修复 ..."`：向用户汇报阶段结论，继续等待用户决定
+如果模型需要与用户通信，应使用环境里的普通能力，例如：
 
-用户输入 `/exit` 会结束当前会话。
-
-## 项目结构
-
-```text
-llm_tty/
-  main.py          # 入口，启动 TUI 和 session worker
-  runtime.py       # 会话主循环
-  pty_bridge.py    # pty 创建、读写、shell 退出检测
-  llm_client.py    # OpenAI-compatible chat completion client
-  context.py       # conversation 追加与压缩
-  frame.py         # 终端输出规范化
-  tui.py           # curses TUI
-  session_store.py # 轨迹持久化
-
-SYSTEM.md          # 运行时 system prompt
-COMPACT.md         # 长上下文压缩 prompt
-docs/technical-context/
-  adr/             # 当前架构决策记录
-  design/          # 早期设计文档，部分已过时
+```bash
+curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 ```
+
+会话运行期间，`llm-tty` 会在本机启动一个 `127.0.0.1:9595` HTTP endpoint。响应正文就是用户输入。
+
+## TUI
+
+- 默认视图是对话式 `dialog`
+- 按 `Ctrl+O` 切换到 `stream`
+- `stream` 不再投影 `assistant/user/shell` 消息，而是直接跟读 `session/<session_id>/tty.log`
+- `tty.log` 保存的是 pty 返回的原始字节，包含 ANSI 控制序列
 
 ## 运行要求
 
 - Linux 或 macOS
 - `python3`
 - 可用的 LLM API key
-- 终端支持 `curses`
+- 支持 `curses` 的终端
 
-当前实现使用 OpenAI-compatible `/chat/completions` 接口，依赖以下环境变量：
+环境变量：
 
 ```bash
 export LLM_API_KEY=...
@@ -67,59 +57,61 @@ export LLM_MODEL=...
 export LLM_BASE_URL=...
 ```
 
-仓库里如果已经有 `.env`，可以直接：
+如果仓库里已有 `.env`：
 
 ```bash
 source .env
 ```
-
-注意：当前环境里未必存在 `python` 命令，建议明确使用 `python3`。
 
 ## 启动
 
-直接给首条任务：
+默认目标程序：
 
 ```bash
 source .env
-python3 -m llm_tty.main "检查当前目录，确认你能操作 shell，然后 tell 给我。"
+python3 -m llm_tty.main "检查当前环境，然后告诉我你的计划。"
 ```
 
-也可以不带 prompt 进入会话，等 TUI 解锁后再输入首条任务：
+显式指定前台程序：
 
 ```bash
 source .env
-python3 -m llm_tty.main
+python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 ```
 
 ## 交互说明
 
 - `User>` 是真人输入
 - `Agent>` 下的普通文本是模型原始回复
-- `Agent>` 下带 `│` / `└` 前缀的是 shell 输出
-- 底部显示 `tell>` 时，表示当前轮到用户输入
+- `Agent>` 下带 `│` / `└` 前缀的是 tty 输出
+- 底部显示 `input>` 时，表示当前轮到用户输入
 - 底部显示 `agent running; input locked` 时，表示代理正在自治执行
+
+## 项目结构
+
+```text
+llm_tty/
+  main.py          # CLI 入口
+  runtime.py       # 会话主循环
+  pty_bridge.py    # tty core：启动前台程序、读写 pty、切帧
+  shell_layer.py   # shell layer：prompt 检测与 echo 剥离
+  llm_client.py    # OpenAI-compatible chat completion client
+  context.py       # conversation 追加与压缩
+  tui.py           # curses TUI
+  session_store.py # 轨迹持久化
+```
 
 ## 已知限制
 
-- 仅支持 `bash`
-- 当前默认前端只有 `curses` TUI，没有非交互 print-mode
-- `tell` 依赖注入后的 shell runtime；目前只覆盖 `bash`
-- 长输出目前只做了基础规范化和上下文压缩，没有完整的“结构感知终端屏幕模型”
-- Windows 暂不支持
+- shell layer 目前只实现了 `bash`
+- 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
+- 会话内置一个本地 `127.0.0.1:9595` tell endpoint
+- 当前帧分隔主要依赖静默超时
+- 默认前端只有 `curses` TUI
+- `stream` 目前只做 ANSI 剥离后的文本显示，不解释全屏控制序列
 
-## 开发
-
-按仓库约定的工作流：
-
-1. 改代码
-2. 测试
-3. 同步文档
-4. 提交
-
-相关文档位置：
+## 文档
 
 - 设计草案：[docs/technical-context/design](/home/vlln/Project/llm-tty/docs/technical-context/design)
 - 架构决策：[docs/technical-context/adr](/home/vlln/Project/llm-tty/docs/technical-context/adr)
 - 开发记录：[docs/technical-context/devlog](/home/vlln/Project/llm-tty/docs/technical-context/devlog)
-
-其中早期 `design` 文档包含已废弃方案，当前行为以 `adr` 和实际代码为准。

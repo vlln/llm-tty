@@ -21,6 +21,8 @@ class SessionStore:
         self.trajectory_dir = self.session_dir / "trajectory"
         self.trajectory_dir.mkdir(parents=True, exist_ok=True)
         self.context_path = self.trajectory_dir / "context.jsonl"
+        self.tty_log_path = self.session_dir / "tty.log"
+        self.tty_log_path.touch()
         self._snapshot_index = self._detect_snapshot_index()
 
     def append_message(self, role: str, content: str) -> None:
