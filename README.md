@@ -42,6 +42,7 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - `dialog` 和 `stream` 都直接 tail `session/<session_id>/events.jsonl`
 - runtime 不直接驱动 TUI；它只写事件，并通过独立输入通道等待用户回复
 - `stream` 会暂时离开 curses，直接回放 `session/<session_id>/events.jsonl` 中的 `tty.input` / `tty.output` 事件
+- `stream` 不显示 `control.ask_user` / `control.user_reply` 这类宿主控制事件，只显示真实 tty 输入输出
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 - `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它

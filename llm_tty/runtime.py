@@ -46,8 +46,7 @@ def run_session(
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
     context.append_assistant_text(initial_tell)
     session_store.append_event("assistant.output", {"text": initial_tell})
-    session_store.append_event("tty.input", {"text": initial_tell, "raw_text": initial_tell})
-    answer = prompt.strip() or wait_for_initial_input(input_reader, session_store, current_prompt)
+    answer = prompt.strip() or wait_for_initial_input(input_reader, session_store)
 
     try:
         session_store.append_event("user.input", {"text": answer})
@@ -141,17 +140,10 @@ def read_turn(
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
 
 
-def wait_for_initial_input(
-    input_reader: Callable[[str], str],
-    session_store: SessionStore,
-    current_prompt: str,
-) -> str:
+def wait_for_initial_input(input_reader: Callable[[str], str], session_store: SessionStore) -> str:
     session_store.append_event("control.ask_user", {"text": "已就绪，请下达任务。"})
     set_phase(session_store, "waiting-user")
     answer = input_reader("已就绪，请下达任务。")
-    session_store.append_event("tty.output", {"text": f"{answer}\n", "raw_text": f"{answer}\r\n"})
-    if current_prompt:
-        session_store.append_event("tty.output", {"text": current_prompt, "raw_text": current_prompt})
     session_store.append_event("control.user_reply", {"text": answer})
     return answer
 
