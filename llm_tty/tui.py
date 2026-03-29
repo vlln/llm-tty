@@ -27,6 +27,7 @@ class TUI:
         self._running = True
         self._events_offset = 0
         self._stream_offset = 0
+        self._stream_started = False
         self._assistant_executed = False
         self._control_reply_via_tty = False
 
@@ -193,7 +194,9 @@ class TUI:
         tty.setraw(stdin_fd)
 
         try:
-            os.write(stdout_fd, b"\r\n")
+            if not self._stream_started:
+                os.write(stdout_fd, b"\r\n")
+                self._stream_started = True
             offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._poll_events()
