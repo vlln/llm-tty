@@ -23,7 +23,7 @@ class TUI:
         self._events_offset = 0
         self._llm_active = False
         self._spinner_index = 0
-        self._body_lines = append_visible_text([], stream_boundary("begin", self.session_id))
+        self._body_lines = [stream_boundary("begin", self.session_id).rstrip("\n")]
         self._input_buffer: str | None = None
         self._dirty = True
 
@@ -282,7 +282,7 @@ def build_screen_payload(
 
     if show_cursor and input_buffer is not None:
         input_lines = format_reply_buffer(input_buffer).split("\n")
-        cursor_row = rows
+        cursor_row = max(1, rows - len(input_lines) + len(input_lines) - 1)
         cursor_col = min(cols, len(input_lines[-1]) + 1)
         payload.append(f"\x1b[{cursor_row};{cursor_col}H\x1b[?25h")
     elif show_cursor:
