@@ -211,7 +211,9 @@ class TUI:
                     if not self._prompt:
                         continue
                     if byte in {0x0D, 0x0A}:
-                        self._append_tty_bytes((self._input_buffer + "\r\n").encode("utf-8"))
+                        payload = (self._input_buffer + "\r\n").encode("utf-8")
+                        self._append_tty_bytes(payload)
+                        offset = self.tty_log_path.stat().st_size
                         os.write(stdout_fd, b"\r\n")
                         self._answers.put(self._input_buffer)
                         self._prompt = ""

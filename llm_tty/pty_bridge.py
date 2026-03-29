@@ -81,6 +81,12 @@ class PTYBridge:
             raise RuntimeError("pty bridge not started")
         os.write(self.master_fd, (text if text.endswith("\n") else f"{text}\n").encode("utf-8"))
 
+    def send_bytes(self, data: bytes) -> None:
+        if self.master_fd is None:
+            raise RuntimeError("pty bridge not started")
+        if data:
+            os.write(self.master_fd, data)
+
     def wait(self) -> int:
         if self.exit_status is not None:
             return self.exit_status

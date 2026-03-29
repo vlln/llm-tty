@@ -43,6 +43,7 @@ def run_session(
     ui.post("activity", "tty")
     startup = bridge.read_frame().text
     current_prompt = target.shell.detect_prompt(startup) if target.shell else ""
+    session_store.append_tty_bytes(initial_tell.encode("utf-8") + b"\r\n")
     context.append_assistant_text(initial_tell)
     ui.post_message("assistant", initial_tell)
     answer = prompt.strip() or wait_for_initial_input(ui)
@@ -63,11 +64,17 @@ def run_session(
                 return 1
             context.append_assistant_text(reply)
             ui.post_message("assistant", reply)
-            bridge.send_text(reply)
+            control = control_bytes(reply)
+            if control is not None:
+                bridge.send_bytes(control)
+                pending_echo: list[str] = []
+            else:
+                bridge.send_text(reply)
+                pending_echo = [line for line in reply.strip().splitlines() if line.strip()]
             ui.post("activity", "tty")
             shell_output, current_prompt, exit_code = read_turn(
                 bridge,
-                [line for line in reply.strip().splitlines() if line.strip()],
+                pending_echo,
                 current_prompt,
                 target.shell,
             )
@@ -143,3 +150,14 @@ def ask_user(ui: object, message: str) -> str:
 
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
+
+
+def control_bytes(reply: str) -> bytes | None:
+    normalized = reply.strip().upper().replace(" ", "").replace("-", "")
+    if normalized in {"CTRLC", "^C"}:
+        return b"\x03"
+    if normalized in {"CTRLD", "^D"}:
+        return b"\x04"
+    if normalized in {"CTRLZ", "^Z"}:
+        return b"\x1a"
+    return None
