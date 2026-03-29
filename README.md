@@ -44,6 +44,7 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - `stream` 会暂时离开 curses，直接回放 `session/<session_id>/events.jsonl` 中的 `tty.input` / `tty.output` 事件
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
+- `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
 
 ## 运行要求
 
