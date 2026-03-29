@@ -107,18 +107,21 @@ def run_session(
 
 
 def complete(client: LLMClient, context: ContextManager, session_store: SessionStore) -> str:
+    session_store.append_event("llm.started", {})
     context.compact_if_needed()
     last_error: Exception | None = None
     for _ in range(3):
         try:
             reply = client.complete(context.build_messages()).strip()
             if reply:
+                session_store.append_event("llm.finished", {})
                 return reply
             last_error = RuntimeError("LLM returned an empty reply")
             time.sleep(1)
         except LLMError as exc:
             last_error = exc
             time.sleep(1)
+    session_store.append_event("llm.finished", {})
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()

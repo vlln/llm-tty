@@ -44,6 +44,8 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - runtime 不直接驱动 TUI；它只写事件
 - `stream` 只回放 `tty.input` / `tty.output` 事件
 - TUI 同时监听 tell 请求；收到 `curl ... tell=...` 的 POST 后，临时开放输入并把回复回传给该 HTTP 请求
+- LLM 生成期间，终端底部会显示一个临时 ASCII spinner
+- 用户输入阶段会显示固定前缀 `> `，该前缀不属于提交内容
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
 - `events.jsonl` 当前只保留三类事实：
@@ -96,6 +98,7 @@ python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
 - 当模型调用 `curl ... tell=...` 并等待时，TUI 会临时接管键盘输入
 - 你的输入会通过 HTTP response 返回给前台 `curl`
 - 最终进入 `stream` 的，仍然只有真实 `tty.input` / `tty.output`
+- LLM 生成阶段底部会有一个短暂 spinner，收到新事件后会自动清掉
 
 ## 项目结构
 

@@ -19,6 +19,8 @@ class TUI:
         self._prompt = ""
         self._running = True
         self._events_offset = 0
+        self._llm_active = False
+        self._spinner_index = 0
 
     def run(self) -> bool:
         try:
@@ -42,9 +44,11 @@ class TUI:
                 self._poll_events(stdout_fd)
                 self._poll_tell_requests()
                 if self._prompt:
+                    self._clear_status(stdout_fd)
                     self._read_reply(stdin_fd, stdout_fd, saved_mode)
                     tty.setraw(stdin_fd)
                     continue
+                self._render_status(stdout_fd)
                 readable, _, _ = select.select([stdin_fd], [], [], 0.05)
                 if not readable:
                     continue
@@ -86,11 +90,21 @@ class TUI:
         data = event.get("data", {})
         if not isinstance(data, dict):
             return
+        if event_type == "llm.started":
+            self._llm_active = True
+            return
+        if event_type == "llm.finished":
+            self._llm_active = False
+            self._clear_status(stdout_fd)
+            return
         if event_type == "session.ended":
+            self._llm_active = False
+            self._clear_status(stdout_fd)
             self._running = False
             return
         if event_type not in {"tty.input", "tty.output"}:
             return
+        self._clear_status(stdout_fd)
         chunk = render_stream_event(event_type, data)
         if chunk:
             os.write(stdout_fd, chunk)
@@ -98,12 +112,31 @@ class TUI:
     def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
         try:
+            os.write(stdout_fd, b"> ")
             line = sys.stdin.readline()
         except KeyboardInterrupt:
             raise
         os.write(stdout_fd, b"\x1b[1A\r\x1b[2K\r")
         self._tell_hub.submit_reply(line.rstrip("\r\n"))
         self._prompt = ""
+
+    def _render_status(self, stdout_fd: int) -> None:
+        if not self._llm_active:
+            return
+        frame = "|/-\\"[self._spinner_index % 4]
+        self._spinner_index += 1
+        self._write_status(stdout_fd, f"llm {frame}")
+
+    def _clear_status(self, stdout_fd: int) -> None:
+        self._write_status(stdout_fd, "")
+
+    def _write_status(self, stdout_fd: int, text: str) -> None:
+        try:
+            lines = os.get_terminal_size(stdout_fd).lines
+        except OSError:
+            return
+        payload = f"\x1b[s\x1b[{lines};1H\x1b[2K{text}\x1b[u"
+        os.write(stdout_fd, payload.encode("utf-8"))
 
 
 def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
