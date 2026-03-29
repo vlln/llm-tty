@@ -4,6 +4,7 @@ import re
 import time
 
 from .context import ContextManager
+from .frame import ControlEvent
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
@@ -78,26 +79,23 @@ def run_session(
                         time.sleep(1)
                 else:
                     raise RuntimeError(f"LLM request failed after retries: {last_error}")
-                stripped_reply = reply.strip()
-                if stripped_reply.startswith('tell "') and stripped_reply.endswith('"'):
-                    tell_message = stripped_reply[6:-1]
-                    context.append_assistant_text(reply)
-                    ui.post_message("assistant", reply)
-                    ui.post_message("shell", render_tell_output(tell_message, current_prompt))
-                    pending_user_prompt = tell_message
-                    break
 
                 context.append_assistant_text(reply)
                 ui.post_message("assistant", reply)
                 bridge.send_text(reply)
                 ui.post("activity", "bash")
-                shell_output, current_prompt, exit_code = collect_shell_output(
+                shell_output, current_prompt, exit_code, control_events = collect_shell_output(
                     bridge,
                     [line for line in reply.strip().splitlines() if line.strip()],
                 )
                 if exit_code is not None:
                     ui.post("status", f"done exit={exit_code}")
                     return exit_code
+                tell_event = first_control_event(control_events, "tell")
+                if tell_event is not None:
+                    ui.post_message("shell", render_tell_output(tell_event.message, current_prompt))
+                    pending_user_prompt = tell_event.message
+                    break
                 if not shell_output.strip() and current_prompt:
                     shell_output = current_prompt
                 ui.post_message("shell", shell_output)
@@ -137,11 +135,13 @@ def strip_echoed_input(text: str, pending_echo_lines: list[str]) -> tuple[str, l
 def collect_shell_output(
     bridge: PTYBridge,
     pending_echo_lines: list[str],
-) -> tuple[str, str, int | None]:
+) -> tuple[str, str, int | None, list[ControlEvent]]:
     chunks: list[str] = []
+    control_events: list[ControlEvent] = []
     current_prompt = ""
     while True:
         frame = bridge.read_frame()
+        control_events.extend(frame.control_events)
         visible_text = frame.text
         visible_text, pending_echo_lines = strip_echoed_input(visible_text, pending_echo_lines)
         if visible_text:
@@ -151,16 +151,23 @@ def collect_shell_output(
             if prompt_candidate:
                 current_prompt = prompt_candidate
                 if looks_like_prompt(prompt_candidate):
-                    return "\n".join(part for part in chunks if part.strip()), current_prompt, None
+                    return "\n".join(part for part in chunks if part.strip()), current_prompt, None, control_events
         if frame.reason == "eof":
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
+            return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait(), control_events
         if frame.reason == "idle":
-            return "\n".join(part for part in chunks if part.strip()), current_prompt, None
+            return "\n".join(part for part in chunks if part.strip()), current_prompt, None, control_events
 
 
 def render_tell_output(message: str, prompt_line: str) -> str:
     parts = [part for part in [message, prompt_line] if part]
     return "\n".join(parts)
+
+
+def first_control_event(events: list[ControlEvent], kind: str) -> ControlEvent | None:
+    for event in events:
+        if event.kind == kind:
+            return event
+    return None
 
 
 def looks_like_prompt(line: str) -> bool:

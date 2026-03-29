@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted
+Superseded by ADR 0005
 
 ## 背景
 
@@ -17,7 +17,9 @@ Accepted
 - `tell "question"`
 - `tell "结论"`
 
-`tell` 不再依赖 shell 哨兵命令；runtime 直接在 LLM 输出层识别它，并在宿主侧执行切换：
+`tell` 不再区分“提问”和“结束”，统一表示把控制权交还给用户。
+
+当时版本的实现选择让 runtime 直接在 LLM 输出层识别 `tell "..."`，并在宿主侧执行切换：
 
 1. 在 TUI 中展示 `tell` 内容
 2. 暂停代理执行
