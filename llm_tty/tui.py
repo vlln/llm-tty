@@ -123,7 +123,7 @@ class TUI:
     def _read_buffered_input(self, stdin_fd: int, stdout_fd: int) -> str:
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
-        self._reply_rendered_lines = count_reply_lines(buffer)
+        self._reply_rendered_lines = reply_line_count(buffer)
         tty.setraw(stdin_fd)
         self._render_reply_buffer(stdout_fd, buffer)
         try:
@@ -161,18 +161,16 @@ class TUI:
             self._reply_rendered_lines = 0
 
     def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
-        current_lines = count_reply_lines(text)
-        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
-        if self._reply_rendered_lines > 1:
-            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
-        payload += format_reply_buffer(text)
-        self._reply_rendered_lines = current_lines
+        self._reply_rendered_lines = self._write_reply_buffer(stdout_fd, text, self._reply_rendered_lines)
+
+    def _write_reply_buffer(self, stdout_fd: int, text: str, previous_lines: int) -> int:
+        current_lines = reply_line_count(text)
+        payload = f"{reset_reply_block(previous_lines)}{format_reply_buffer(text)}"
         os.write(stdout_fd, payload.encode("utf-8"))
+        return current_lines
 
     def _clear_reply_buffer(self, stdout_fd: int) -> None:
-        payload = f"{rewind_reply_block(self._reply_rendered_lines)}{clear_reply_lines(self._reply_rendered_lines)}"
-        if self._reply_rendered_lines > 1:
-            payload += f"\x1b[{self._reply_rendered_lines - 1}A\r"
+        payload = reset_reply_block(self._reply_rendered_lines)
         self._reply_rendered_lines = 0
         os.write(stdout_fd, payload.encode("utf-8"))
 
@@ -186,11 +184,7 @@ def render_stream_event(event_type: str, data: dict[str, object]) -> bytes:
 
 
 def render_visible_input(text: str) -> str:
-    visible = text
-    visible = visible.replace("\x03", "^C")
-    visible = visible.replace("\x04", "^D")
-    visible = visible.replace("\x1a", "^Z")
-    return visible
+    return text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
 
 
 def format_reply_buffer(text: str) -> str:
@@ -200,11 +194,11 @@ def format_reply_buffer(text: str) -> str:
     return "\n".join(f"> {lines[0]}" if index == 0 else f"  {line}" for index, line in enumerate(lines))
 
 
-def count_reply_lines(text: str) -> int:
+def reply_line_count(text: str) -> int:
     return len(text.split("\n"))
 
 
-def clear_reply_lines(line_count: int) -> str:
+def reset_reply_block(line_count: int) -> str:
     if line_count <= 0:
         return ""
     parts: list[str] = []
@@ -213,13 +207,9 @@ def clear_reply_lines(line_count: int) -> str:
         if index < line_count - 1:
             parts.append("\n")
     parts.append("\x1b[1G")
+    if line_count > 1:
+        parts.append(f"\x1b[{line_count - 1}A\r")
     return "".join(parts)
-
-
-def rewind_reply_block(line_count: int) -> str:
-    if line_count <= 1:
-        return "\r"
-    return f"\r\x1b[{line_count - 1}A\r"
 
 
 def stream_boundary(kind: str, session_id: str) -> bytes:

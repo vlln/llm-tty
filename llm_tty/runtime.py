@@ -108,7 +108,7 @@ def complete(client: LLMClient, context: ContextManager) -> str:
     last_error: Exception | None = None
     for _ in range(3):
         try:
-            reply = client.complete(context.build_messages()).strip()
+            reply = client.complete(context.messages()).strip()
             if reply:
                 return reply
             last_error = RuntimeError("LLM returned an empty reply")

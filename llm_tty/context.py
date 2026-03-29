@@ -23,7 +23,7 @@ class ContextManager:
         for message in self._messages:
             self._session_store.append_context(message["role"], message["content"])
 
-    def build_messages(self) -> list[dict[str, str]]:
+    def messages(self) -> list[dict[str, str]]:
         return list(self._messages)
 
     def append(self, role: str, text: str) -> None:
@@ -33,7 +33,7 @@ class ContextManager:
             self._session_store.append_context(message["role"], message["content"])
 
     def compact_if_needed(self) -> None:
-        if self._char_count() <= self._threshold_chars:
+        if sum(len(message["content"]) for message in self._messages) <= self._threshold_chars:
             return
         if len(self._messages) <= self._keep_last_messages + 2:
             return
@@ -46,6 +46,3 @@ class ContextManager:
             *self._messages[-self._keep_last_messages :],
         ]
         self._session_store.replace_context(self._messages)
-
-    def _char_count(self) -> int:
-        return sum(len(message["content"]) for message in self._messages)
