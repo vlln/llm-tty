@@ -1,6 +1,6 @@
 import unittest
 
-from llm_tty.tui import append_visible_text, format_reply_buffer, render_visible_input, stream_boundary, truncate_for_display
+from llm_tty.tui import append_visible_text, build_screen_payload, format_reply_buffer, render_visible_input, stream_boundary, truncate_for_display
 
 
 class TUITest(unittest.TestCase):
@@ -31,6 +31,11 @@ class TUITest(unittest.TestCase):
 
     def test_truncate_for_display_limits_width(self) -> None:
         self.assertEqual(truncate_for_display("abcdef", 4), "abcd")
+
+    def test_build_screen_payload_positions_each_line_at_column_one(self) -> None:
+        payload = build_screen_payload(["abc", "def"], 2, 10, input_buffer=None, show_cursor=False)
+        self.assertIn("\x1b[1;1Habc\x1b[K", payload)
+        self.assertIn("\x1b[2;1Hdef\x1b[K", payload)
 
 
 if __name__ == "__main__":
