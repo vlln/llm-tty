@@ -38,6 +38,7 @@ class TUI:
         stdout_fd = sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
 
+        os.write(stdout_fd, stream_boundary("begin", self.session_id))
         tty.setraw(stdin_fd)
         try:
             while self._running:
@@ -53,6 +54,7 @@ class TUI:
                     self._handle_byte(stdout_fd, byte)
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+            os.write(stdout_fd, stream_boundary("end", self.session_id))
 
     def _poll_events(self, stdout_fd: int) -> None:
         if not self.events_path.exists():
@@ -148,3 +150,8 @@ def render_visible_input(text: str) -> str:
     visible = visible.replace("\x04", "^D")
     visible = visible.replace("\x1a", "^Z")
     return visible
+
+
+def stream_boundary(kind: str, session_id: str) -> bytes:
+    label = "llm-tty begin" if kind == "begin" else "llm-tty end"
+    return f"\n----- {label}: {session_id} -----\n".encode("utf-8")
