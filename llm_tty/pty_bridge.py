@@ -94,14 +94,14 @@ class PTYBridge:
             raise RuntimeError("pty bridge not started")
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
         visible = payload[:-1] if payload.endswith(b"\n") else payload
-        self._record_event("tty.input", visible)
+        self._record_event("tty.input", visible, display_chunk=self._display_input(visible))
         os.write(self.master_fd, payload)
 
     def send_bytes(self, data: bytes) -> None:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
         if data:
-            self._record_event("tty.input", data)
+            self._record_event("tty.input", data, display_chunk=self._display_input(data))
             os.write(self.master_fd, data)
 
     def wait(self) -> int:
@@ -146,6 +146,12 @@ class PTYBridge:
         text = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
+
+    def _display_input(self, chunk: bytes) -> bytes:
+        text = chunk.decode("utf-8", errors="replace")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = text.replace("\n", "\r\n")
+        return text.encode("utf-8")
 
     def _record_event(
         self,
