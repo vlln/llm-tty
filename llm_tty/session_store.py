@@ -30,29 +30,12 @@ class SessionStore:
         )
 
     def append_context(self, role: str, content: str) -> None:
-        self._append_jsonl(
-            self.context_path,
-            {
-                "role": role,
-                "content": content,
-                "ts": self._timestamp(),
-            },
-        )
+        self._append_jsonl(self.context_path, self._context_record(role, content))
 
     def replace_context(self, messages: list[dict[str, str]]) -> None:
         with self.context_path.open("w", encoding="utf-8") as fh:
             for message in messages:
-                fh.write(
-                    json.dumps(
-                        {
-                            "role": message["role"],
-                            "content": message["content"],
-                            "ts": self._timestamp(),
-                        },
-                        ensure_ascii=False,
-                    )
-                    + "\n"
-                )
+                fh.write(json.dumps(self._context_record(message["role"], message["content"]), ensure_ascii=False) + "\n")
 
     @staticmethod
     def _timestamp() -> str:
@@ -62,3 +45,7 @@ class SessionStore:
     def _append_jsonl(path: Path, record: dict[str, object]) -> None:
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    @classmethod
+    def _context_record(cls, role: str, content: str) -> dict[str, str]:
+        return {"role": role, "content": content, "ts": cls._timestamp()}

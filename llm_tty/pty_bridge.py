@@ -87,20 +87,11 @@ class PTYBridge:
                 return Frame(text="".join(text_chunks), reason="eof")
 
     def send_text(self, text: str) -> None:
-        if self.master_fd is None:
-            raise RuntimeError("pty bridge not started")
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
-        self._pending_submit_echo = payload.endswith(b"\n")
-        self._record_event("tty.input", payload, display_chunk=self._display_input(payload))
-        os.write(self.master_fd, payload)
+        self._send(payload, submit=True)
 
     def send_bytes(self, data: bytes) -> None:
-        if self.master_fd is None:
-            raise RuntimeError("pty bridge not started")
-        if data:
-            self._pending_submit_echo = False
-            self._record_event("tty.input", data, display_chunk=self._display_input(data))
-            os.write(self.master_fd, data)
+        self._send(data, submit=False)
 
     def wait(self) -> int:
         if self.exit_status is not None:
@@ -137,9 +128,6 @@ class PTYBridge:
         self.exit_status = self._decode_status(status)
         return True
 
-    def _decode_raw(self, chunk: bytes) -> str:
-        return chunk.decode("utf-8", errors="replace")
-
     def _normalize(self, text: str) -> str:
         text = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
         text = ANSI_OSC_RE.sub("", text)
@@ -157,6 +145,15 @@ class PTYBridge:
         self._pending_submit_echo = False
         return SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
 
+    def _send(self, data: bytes, submit: bool) -> None:
+        if self.master_fd is None:
+            raise RuntimeError("pty bridge not started")
+        if not data:
+            return
+        self._pending_submit_echo = submit
+        self._record_event("tty.input", data, display_chunk=self._display_input(data))
+        os.write(self.master_fd, data)
+
     def _record_event(
         self,
         event_type: str,
@@ -167,7 +164,7 @@ class PTYBridge:
             return
         if not chunk:
             return
-        raw_text = self._decode_raw(display_chunk if display_chunk is not None else chunk)
+        raw_text = (display_chunk if display_chunk is not None else chunk).decode("utf-8", errors="replace")
         self.event_writer(event_type, {"raw_text": raw_text})
 
     @staticmethod
