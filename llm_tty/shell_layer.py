@@ -62,8 +62,6 @@ def apply_shell_layer(target: SessionTarget) -> SessionTarget:
 def consume_shell_frame(
     shell: ShellLayer,
     frame: Frame,
-    pending_echo: list[str],
 ) -> tuple[str, str]:
-    del pending_echo
     text = frame.text
     return text, shell.detect_prompt(text)

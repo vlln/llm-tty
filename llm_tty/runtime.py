@@ -72,17 +72,13 @@ def run_session(
             control = control_bytes(reply)
             if control is not None:
                 bridge.send_bytes(control)
-                pending_echo: list[str] = []
                 wait_for_prompt = True
             else:
-                session_store.append_tty_bytes(render_tty_input(reply))
                 bridge.send_text(reply)
-                pending_echo = [line for line in reply.strip().splitlines() if line.strip()]
                 wait_for_prompt = False
             ui.post("activity", "tty")
             shell_output, current_prompt, exit_code = read_turn(
                 bridge,
-                pending_echo,
                 current_prompt,
                 target.shell,
                 wait_for_prompt,
@@ -120,7 +116,6 @@ def complete(client: LLMClient, context: ContextManager, ui: object) -> str:
 
 def read_turn(
     bridge: PTYBridge,
-    pending_echo: list[str],
     current_prompt: str,
     shell: object | None,
     wait_for_prompt: bool = False,
@@ -132,7 +127,7 @@ def read_turn(
         text = frame.text
         prompt = ""
         if shell is not None:
-            text, prompt = consume_shell_frame(shell, frame, pending_echo)
+            text, prompt = consume_shell_frame(shell, frame)
             current_prompt = prompt or current_prompt
         if text:
             chunks.append(text)
@@ -182,10 +177,3 @@ def control_bytes(reply: str) -> bytes | None:
     if normalized in {"CTRLZ", "^Z"}:
         return b"\x1a"
     return None
-
-
-def render_tty_input(text: str) -> bytes:
-    lines = [line for line in text.splitlines() if line.strip()]
-    if not lines:
-        return b""
-    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
