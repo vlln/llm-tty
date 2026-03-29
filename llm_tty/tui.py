@@ -117,7 +117,7 @@ class TUI:
     def _read_reply(self, stdin_fd: int, stdout_fd: int, saved_mode: list[object]) -> None:
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
         try:
-            os.write(stdout_fd, b"> ")
+            os.write(stdout_fd, b"\n> ")
             line = sys.stdin.readline()
         except KeyboardInterrupt:
             raise
