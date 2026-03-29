@@ -43,7 +43,7 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - TUI 只 tail `session/<session_id>/events.jsonl`
 - 正文只回放 `tty.input` / `tty.output`
 - tell 输入时只额外显示本地前缀 `> `
-- `events.jsonl` 是主记录；`trajectory/context.jsonl` 只是派生视图
+- `events.jsonl` 只记录执行事实；`trajectory/context.jsonl` 单独记录会话上下文
 
 ## 运行要求
 
@@ -111,7 +111,7 @@ llm_tty/
 - 当前帧分隔主要依赖静默超时
 - 默认前端是单一 stream TUI
 - `stream` 依赖用户当前终端解释 ANSI；复杂全屏程序仍可能表现异常
-- `events.jsonl` 已缩减为执行事实流；用户回复控制不再通过事件协议同步
+- `events.jsonl` 不承载上下文消息；用户回复控制也不通过事件协议同步
 
 ## 文档
 

@@ -8,7 +8,6 @@ from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 from .boundary_detectors import (
-    detect_initial_boundary,
     read_turn,
     resolve_target,
 )
@@ -44,7 +43,7 @@ def run_session(
     )
     bridge.start()
     startup = bridge.read_frame().text
-    current_prompt = detect_initial_boundary(target.detector, startup)
+    current_prompt = target.detector.detect(startup) if target.detector is not None else ""
     if prompt.strip():
         answer = prompt.strip()
     else:
@@ -118,6 +117,8 @@ def complete(client: LLMClient, context: ContextManager, session_store: SessionS
             last_error = exc
             time.sleep(1)
     raise RuntimeError(f"LLM request failed after retries: {last_error}")
+
+
 def control_bytes(reply: str) -> bytes | None:
     normalized = reply.strip().upper().replace(" ", "").replace("-", "")
     if normalized in {"CTRLC", "^C"}:

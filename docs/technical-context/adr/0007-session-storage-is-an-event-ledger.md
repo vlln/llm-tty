@@ -1,4 +1,4 @@
-# ADR 0007: session storage uses a single event ledger
+# ADR 0007: session storage is split into events and context
 
 ## 状态
 
@@ -20,14 +20,14 @@ Accepted
 
 ## 决策
 
-会话主存储改为单一事件流：
+执行事实使用单一事件流：
 
 - `session/<session_id>/events.jsonl`
 
 每一行是一个顺序事件，最小字段为：
 
 ```json
-{"ts":"2026-03-29T04:00:00.000000+00:00","type":"tty.output","data":{"text":"..."}}
+{"ts":"2026-03-29T04:00:00.000000+00:00","type":"tty.output","data":{"raw_text":"..."}}
 ```
 
 当前主事件类型收敛为：
@@ -37,26 +37,26 @@ Accepted
 - `session.ended`
 - `tty.input`
 - `tty.output`
-- `context.message`
-- `context.reset`
+
+上下文单独写入：
+
+- `session/<session_id>/trajectory/context.jsonl`
 
 ## 派生视图
 
-- `trajectory/context.jsonl` 不再是主存储
-- 它由 `context.message` / `context.reset` 事件派生并重建
 - `stream` 只消费 `tty.input` / `tty.output` 事件
 
 ## 结果
 
 优点：
 
-- 单一事实源，避免多处重复记录
-- 可以同时支撑 `stream`、调试和上下文恢复
+- 执行事实和上下文各写一次，不再双写到事件流
+- `stream`、调试和上下文恢复的职责更直接
 - 不再依赖 `seq`、也不默认依赖 `base64`
-- 不再重复记录 `assistant.output` / `user.input` 这类可由 `context.message` 推导的信息
+- 不再重复记录 `assistant.output` / `user.input` 等旧事件
 
 代价：
 
-- `stream` 和 `context` 都要显式做派生
+- 存储不再是单一文件
 - 用户回复控制不再通过事件协议表达，而改走 TUI 与 tell server 的直接通道
 - 旧的 `tty.log` 模型被废弃

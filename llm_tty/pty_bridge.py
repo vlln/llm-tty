@@ -18,7 +18,6 @@ SUBMIT_ECHO_PREFIX_RE = re.compile(br"^(?:\x1b\[\?2004l)?\r(?:\r\n|\n)")
 
 @dataclass
 class Frame:
-    raw_text: str
     text: str
     reason: str
 
@@ -60,39 +59,32 @@ class PTYBridge:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
 
-        chunks: list[bytes] = []
         text_chunks: list[str] = []
         deadline = time.monotonic() + self.max_frame_ms / 1000
 
         while True:
             if time.monotonic() >= deadline:
-                raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="idle")
+                return Frame(text="".join(text_chunks), reason="idle")
             timeout = min(self.idle_timeout_ms / 1000, deadline - time.monotonic())
             readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
             if readable:
                 try:
                     chunk = os.read(self.master_fd, 4096)
                 except OSError:
-                    raw_text = self._decode_raw(chunks)
-                    return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
+                    return Frame(text="".join(text_chunks), reason="eof")
                 if not chunk:
-                    raw_text = self._decode_raw(chunks)
-                    return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
+                    return Frame(text="".join(text_chunks), reason="eof")
                 chunk = self._strip_submit_echo(chunk)
                 if not chunk:
                     continue
                 normalized = self._normalize(chunk.decode("utf-8", errors="replace"))
-                self._record_event("tty.output", chunk, normalized_text=normalized)
-                chunks.append(chunk)
+                self._record_event("tty.output", chunk)
                 text_chunks.append(normalized)
                 continue
             if chunks:
-                raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="idle")
+                return Frame(text="".join(text_chunks), reason="idle")
             if self._process_exited():
-                raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
+                return Frame(text="".join(text_chunks), reason="eof")
 
     def send_text(self, text: str) -> None:
         if self.master_fd is None:
@@ -145,8 +137,8 @@ class PTYBridge:
         self.exit_status = self._decode_status(status)
         return True
 
-    def _decode_raw(self, chunks: list[bytes]) -> str:
-        return b"".join(chunks).decode("utf-8", errors="replace")
+    def _decode_raw(self, chunk: bytes) -> str:
+        return chunk.decode("utf-8", errors="replace")
 
     def _normalize(self, text: str) -> str:
         text = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
@@ -170,17 +162,13 @@ class PTYBridge:
         event_type: str,
         chunk: bytes,
         display_chunk: bytes | None = None,
-        normalized_text: str | None = None,
     ) -> None:
         if self.event_writer is None:
             return
         if not chunk:
             return
-        raw_text = self._decode_raw([display_chunk if display_chunk is not None else chunk])
-        self.event_writer(
-            event_type,
-            {"text": normalized_text if normalized_text is not None else self._normalize(raw_text), "raw_text": raw_text},
-        )
+        raw_text = self._decode_raw(display_chunk if display_chunk is not None else chunk)
+        self.event_writer(event_type, {"raw_text": raw_text})
 
     @staticmethod
     def _decode_status(status: int) -> int:

@@ -18,7 +18,6 @@ class PTYBridgeTest(unittest.TestCase):
         event_type, data = events[0]
         self.assertEqual(event_type, "tty.input")
         self.assertEqual(data["raw_text"], "exit()\r\n")
-        self.assertEqual(data["text"], "exit()\n")
 
     def test_strip_submit_echo_removes_leading_terminal_newline_once(self) -> None:
         bridge = PTYBridge(command=["/bin/sh"])

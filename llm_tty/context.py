@@ -21,7 +21,7 @@ class ContextManager:
         self._messages = list(initial_messages)
         self._anchor_count = max(1, len(initial_messages))
         for message in self._messages:
-            self._session_store.append_context_message(message["role"], message["content"])
+            self._session_store.append_context(message["role"], message["content"])
 
     def build_messages(self) -> list[dict[str, str]]:
         return list(self._messages)
@@ -30,7 +30,7 @@ class ContextManager:
         if text.strip():
             message = {"role": role, "content": text}
             self._messages.append(message)
-            self._session_store.append_context_message(message["role"], message["content"])
+            self._session_store.append_context(message["role"], message["content"])
 
     def compact_if_needed(self) -> None:
         if self._char_count() <= self._threshold_chars:
@@ -45,7 +45,7 @@ class ContextManager:
             {"role": "user", "content": f"[Summary]\n{summary}"},
             *self._messages[-self._keep_last_messages :],
         ]
-        self._session_store.reset_context(self._messages)
+        self._session_store.replace_context(self._messages)
 
     def _char_count(self) -> int:
         return sum(len(message["content"]) for message in self._messages)

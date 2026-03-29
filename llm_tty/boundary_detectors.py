@@ -5,7 +5,7 @@ import os
 import re
 import shlex
 
-from .pty_bridge import Frame, PTYBridge
+from .pty_bridge import PTYBridge
 
 
 HARD_BOUNDARY_PATTERNS = [
@@ -63,15 +63,6 @@ def default_command() -> list[str]:
     shell = os.environ.get("SHELL", "/bin/bash")
     return [shell, "-i"]
 
-def detect_hard_boundary(detector: PromptDetector | None, frame: Frame) -> tuple[str, str]:
-    text = frame.text
-    prompt = detector.detect(text) if detector is not None else ""
-    return text, prompt
-
-
-def detect_initial_boundary(detector: PromptDetector | None, text: str) -> str:
-    return detector.detect(text) if detector is not None else ""
-
 
 def read_turn(
     bridge: PTYBridge,
@@ -86,7 +77,7 @@ def read_turn(
         text = frame.text
         prompt = ""
         if detector is not None:
-            text, prompt = detect_hard_boundary(detector, frame)
+            prompt = detector.detect(text)
             current_prompt = prompt or current_prompt
         if text:
             chunks.append(text)

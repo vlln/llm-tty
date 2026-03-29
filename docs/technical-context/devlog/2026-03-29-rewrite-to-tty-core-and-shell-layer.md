@@ -29,7 +29,7 @@
 - 强边界检测已收窄为高置信 ready prompt；continuation prompt 不再直接结束一轮
 - 启动时的初始 `curl ... tell=已就绪...` 改为真实送入 shell，同时写入 context，而不再伪造视图事件
 - `phase.changed`、`control.ask_user`、`control.user_reply` 已从主事件协议中删除
-- `assistant.output`、`user.input` 也已删除；会话语义统一只保留在 `context.message`
+- `assistant.output`、`user.input`、`context.message`、`context.reset` 也已删除；上下文只保留在 `trajectory/context.jsonl`
 
 ## 验证
 
