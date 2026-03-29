@@ -60,12 +60,13 @@ class PTYBridge:
             raise RuntimeError("pty bridge not started")
 
         chunks: list[bytes] = []
+        text_chunks: list[str] = []
         deadline = time.monotonic() + self.max_frame_ms / 1000
 
         while True:
             if time.monotonic() >= deadline:
                 raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="idle")
+                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="idle")
             timeout = min(self.idle_timeout_ms / 1000, deadline - time.monotonic())
             readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
             if readable:
@@ -73,20 +74,26 @@ class PTYBridge:
                     chunk = os.read(self.master_fd, 4096)
                 except OSError:
                     raw_text = self._decode_raw(chunks)
-                    return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
+                    return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
                 if not chunk:
                     raw_text = self._decode_raw(chunks)
-                    return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
-                visible = self._strip_pending_echo(chunk)
-                self._record_event("tty.output", visible)
+                    return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
+                visible, stripped_input = self._strip_pending_echo(chunk)
+                normalized = self._normalize_output(visible, strip_leading_newline=stripped_input)
+                self._record_event(
+                    "tty.output",
+                    visible,
+                    normalized_text=normalized,
+                )
                 chunks.append(visible)
+                text_chunks.append(normalized)
                 continue
             if chunks:
                 raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="idle")
+                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="idle")
             if self._process_exited():
                 raw_text = self._decode_raw(chunks)
-                return Frame(raw_text=raw_text, text=self._normalize(raw_text), reason="eof")
+                return Frame(raw_text=raw_text, text="".join(text_chunks), reason="eof")
 
     def send_text(self, text: str) -> None:
         if self.master_fd is None:
@@ -146,29 +153,44 @@ class PTYBridge:
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
 
-    def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
+    def _record_event(
+        self,
+        event_type: str,
+        chunk: bytes,
+        display_chunk: bytes | None = None,
+        normalized_text: str | None = None,
+    ) -> None:
         if self.event_writer is None:
             return
         if not chunk:
             return
         raw_text = self._decode_raw([display_chunk if display_chunk is not None else chunk])
-        self.event_writer(event_type, {"text": self._normalize(raw_text), "raw_text": raw_text})
+        self.event_writer(
+            event_type,
+            {"text": normalized_text if normalized_text is not None else self._normalize(raw_text), "raw_text": raw_text},
+        )
 
-    def _strip_pending_echo(self, chunk: bytes) -> bytes:
+    def _strip_pending_echo(self, chunk: bytes) -> tuple[bytes, bool]:
         if not chunk or not self._pending_echo:
-            return chunk
+            return chunk, False
         if chunk.startswith(self._pending_echo):
             matched = len(self._pending_echo)
             self._pending_echo.clear()
-            return chunk[matched:]
+            return chunk[matched:], True
         index = 0
         limit = min(len(chunk), len(self._pending_echo))
         while index < limit and chunk[index] == self._pending_echo[index]:
             index += 1
         if index:
             del self._pending_echo[:index]
-            return chunk[index:]
-        return chunk
+            return chunk[index:], True
+        return chunk, False
+
+    def _normalize_output(self, chunk: bytes, strip_leading_newline: bool) -> str:
+        text = self._normalize(self._decode_raw([chunk]))
+        if strip_leading_newline:
+            text = text.removeprefix("\n")
+        return text
 
     @staticmethod
     def _decode_status(status: int) -> int:
