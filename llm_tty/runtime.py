@@ -62,9 +62,7 @@ def run_session(
 
     try:
         if answer:
-            session_store.append_event("user.input", {"text": answer})
             if answer.strip() == "/exit":
-                set_phase(session_store, "stopped")
                 session_store.append_event("session.ended", {"exit_code": 0})
                 return 0
             context.append_user_text(f"{answer}\n{current_prompt}" if current_prompt else answer)
@@ -77,7 +75,6 @@ def run_session(
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
                 return 1
             context.append_assistant_text(reply)
-            session_store.append_event("assistant.output", {"text": reply})
             control = control_bytes(reply)
             if control is not None:
                 bridge.send_bytes(control)

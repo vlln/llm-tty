@@ -44,6 +44,10 @@ curl -X POST 127.0.0.1:9595 -d "tell=请提供下一步目标"
 - TUI 同时监听 tell 请求；收到 `curl ... tell=...` 的 POST 后，临时开放输入并把回复回传给该 HTTP 请求
 - `events.jsonl` 是主记录，按文件顺序保存会话事件
 - `trajectory/context.jsonl` 现在是从事件流派生出来的兼容视图，不再是主存储
+- `events.jsonl` 当前只保留三类事实：
+  - tty 事件：`tty.input` / `tty.output`
+  - context 派生事件：`context.message` / `context.reset`
+  - 生命周期事件：`session.started` / `session.ended` / `runtime.error`
 - `tty.input` 记录的是一次已提交输入的可见文本，不包含提交换行；`stream` 会按“已提交输入”语义显示它
 - 启动时的第一条 `curl ... tell=已就绪...` 由系统真实送入 shell，因此会自然出现在 `stream` 与 `context` 中
 

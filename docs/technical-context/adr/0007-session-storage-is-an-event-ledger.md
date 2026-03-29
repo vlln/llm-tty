@@ -33,11 +33,10 @@ Accepted
 当前主事件类型收敛为：
 
 - `session.started`
-- `assistant.output`
-- `tty.input`
-- `tty.output`
 - `runtime.error`
 - `session.ended`
+- `tty.input`
+- `tty.output`
 - `context.message`
 - `context.reset`
 
@@ -54,6 +53,7 @@ Accepted
 - 单一事实源，避免多处重复记录
 - 可以同时支撑 `stream`、调试和上下文恢复
 - 不再依赖 `seq`、也不默认依赖 `base64`
+- 不再重复记录 `assistant.output` / `user.input` 这类可由 `context.message` 推导的信息
 
 代价：
 

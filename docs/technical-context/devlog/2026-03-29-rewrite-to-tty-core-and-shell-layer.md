@@ -26,6 +26,7 @@
 - `tty.input` 现已收敛为“一次已提交输入的可见文本”；不再记录提交换行，也不再依赖 input echo 剥离
 - 启动时的初始 `curl ... tell=已就绪...` 改为真实送入 shell，同时写入 context，而不再伪造视图事件
 - `phase.changed`、`control.ask_user`、`control.user_reply` 已从主事件协议中删除
+- `assistant.output`、`user.input` 也已删除；会话语义统一只保留在 `context.message`
 
 ## 验证
 
