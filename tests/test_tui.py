@@ -16,6 +16,12 @@ class TUITest(unittest.TestCase):
             ["prompt$ whoami", "vlln", ""],
         )
 
+    def test_append_visible_text_can_bootstrap_from_empty_screen(self) -> None:
+        self.assertEqual(
+            append_visible_text([], "header\n"),
+            ["header", ""],
+        )
+
     def test_append_visible_text_resets_line_on_carriage_return(self) -> None:
         self.assertEqual(
             append_visible_text(["prompt$ "], "\rnext"),
@@ -36,6 +42,10 @@ class TUITest(unittest.TestCase):
         payload = build_screen_payload(["abc", "def"], 2, 10, input_buffer=None, show_cursor=False)
         self.assertIn("\x1b[1;1Habc\x1b[K", payload)
         self.assertIn("\x1b[2;1Hdef\x1b[K", payload)
+
+    def test_build_screen_payload_places_input_cursor_at_bottom_line(self) -> None:
+        payload = build_screen_payload(["body", "> he"], 2, 10, input_buffer="he", show_cursor=True)
+        self.assertIn("\x1b[2;5H\x1b[?25h", payload)
 
 
 if __name__ == "__main__":
