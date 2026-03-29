@@ -36,6 +36,21 @@ class PTYBridgeTest(unittest.TestCase):
 
         self.assertEqual(stripped, b"\x03")
 
+    def test_read_frame_returns_idle_after_buffered_output(self) -> None:
+        bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
+        bridge.master_fd = 123
+
+        with (
+            patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
+            patch("llm_tty.pty_bridge.select.select", side_effect=[([123], [], []), ([], [], [])]),
+            patch("llm_tty.pty_bridge.os.read", return_value=b"hello\r\n"),
+            patch.object(bridge, "_process_exited", return_value=False),
+        ):
+            frame = bridge.read_frame()
+
+        self.assertEqual(frame.text, "hello\n")
+        self.assertEqual(frame.reason, "idle")
+
 
 if __name__ == "__main__":
     unittest.main()

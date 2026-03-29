@@ -81,7 +81,7 @@ class PTYBridge:
                 self._record_event("tty.output", chunk)
                 text_chunks.append(normalized)
                 continue
-            if chunks:
+            if text_chunks:
                 return Frame(text="".join(text_chunks), reason="idle")
             if self._process_exited():
                 return Frame(text="".join(text_chunks), reason="eof")
