@@ -51,6 +51,21 @@ class PTYBridgeTest(unittest.TestCase):
         self.assertEqual(frame.text, "hello\n")
         self.assertEqual(frame.reason, "idle")
 
+    def test_read_frame_returns_boundary_before_idle_when_checker_matches(self) -> None:
+        bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
+        bridge.master_fd = 123
+
+        with (
+            patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
+            patch("llm_tty.pty_bridge.select.select", return_value=([123], [], [])),
+            patch("llm_tty.pty_bridge.os.read", return_value=b"[llm-tty]$ "),
+        ):
+            frame = bridge.read_frame(boundary_checker=lambda text: "[llm-tty]$ " if text.endswith("[llm-tty]$ ") else "")
+
+        self.assertEqual(frame.text, "[llm-tty]$ ")
+        self.assertEqual(frame.reason, "boundary")
+        self.assertEqual(frame.boundary, "[llm-tty]$ ")
+
 
 if __name__ == "__main__":
     unittest.main()

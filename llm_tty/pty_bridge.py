@@ -20,6 +20,7 @@ SUBMIT_ECHO_PREFIX_RE = re.compile(br"^(?:\x1b\[\?2004l)?\r(?:\r\n|\n)")
 class Frame:
     text: str
     reason: str
+    boundary: str = ""
 
 
 class PTYBridge:
@@ -55,7 +56,7 @@ class PTYBridge:
         self.master_fd = master_fd
         os.set_blocking(master_fd, False)
 
-    def read_frame(self) -> Frame:
+    def read_frame(self, boundary_checker: Callable[[str], str] | None = None) -> Frame:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
 
@@ -80,6 +81,10 @@ class PTYBridge:
                 normalized = self._normalize(chunk.decode("utf-8", errors="replace"))
                 self._record_event("tty.output", chunk)
                 text_chunks.append(normalized)
+                text = "".join(text_chunks)
+                boundary = boundary_checker(text) if boundary_checker is not None else ""
+                if boundary:
+                    return Frame(text=text, reason="boundary", boundary=boundary)
                 continue
             if text_chunks:
                 return Frame(text="".join(text_chunks), reason="idle")

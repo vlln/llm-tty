@@ -49,6 +49,12 @@ class PromptDetector:
         return ""
 
 
+def boundary_checker_for(detector: PromptDetector | None):
+    if detector is None:
+        return None
+    return detector.detect
+
+
 def resolve_target(command_text: str | None) -> SessionTarget:
     if command_text:
         command = shlex.split(command_text, posix=(os.name != "nt"))
@@ -66,15 +72,17 @@ def read_turn(
     chunks: list[str] = []
 
     while True:
-        frame = bridge.read_frame()
+        frame = bridge.read_frame(boundary_checker=boundary_checker_for(detector))
         text = frame.text
-        prompt = ""
-        if detector is not None:
+        prompt = frame.boundary
+        if detector is not None and not prompt:
             prompt = detector.detect(text)
             current_prompt = prompt or current_prompt
+        elif prompt:
+            current_prompt = prompt
         if text:
             chunks.append(text)
-            if detector is not None and prompt:
+            if frame.reason == "boundary":
                 break
         if frame.reason == "eof":
             return TurnResult(
@@ -83,11 +91,7 @@ def read_turn(
                 exit_code=bridge.wait(),
             )
         if frame.reason == "idle":
-            if detector is not None and not prompt:
-                if expect_prompt:
-                    continue
-                if not any(part.strip() for part in chunks):
-                    continue
+            if expect_prompt and not any(part.strip() for part in chunks):
+                continue
             break
-    exit_code = bridge.wait() if frame.reason == "eof" else None
-    return TurnResult(output="\n".join(part for part in chunks if part.strip()), prompt=current_prompt, exit_code=exit_code)
+    return TurnResult(output="\n".join(part for part in chunks if part.strip()), prompt=current_prompt, exit_code=None)

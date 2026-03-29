@@ -8,6 +8,7 @@ from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 from .boundary_detectors import (
+    boundary_checker_for,
     read_turn,
     resolve_target,
 )
@@ -42,8 +43,9 @@ def run_session(
         event_writer=session_store.append_event,
     )
     bridge.start()
-    startup = bridge.read_frame().text
-    current_prompt = target.detector.detect(startup) if target.detector is not None else ""
+    startup_frame = bridge.read_frame(boundary_checker=boundary_checker_for(target.detector))
+    startup = startup_frame.text
+    current_prompt = startup_frame.boundary or (target.detector.detect(startup) if target.detector is not None else "")
     if prompt.strip():
         answer = prompt.strip()
     else:
