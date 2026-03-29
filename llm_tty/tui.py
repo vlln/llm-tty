@@ -22,6 +22,7 @@ class TUI:
         self._events_offset = 0
         self._llm_active = False
         self._spinner_index = 0
+        self._reply_rendered_lines = 0
 
     def run(self) -> bool:
         try:
@@ -158,13 +159,17 @@ class TUI:
                     self._render_reply_buffer(stdout_fd, buffer)
         finally:
             decoder.decode(b"", final=True)
+            self._reply_rendered_lines = 0
 
     def _render_reply_buffer(self, stdout_fd: int, text: str) -> None:
-        payload = f"\x1b[u\x1b[J{format_reply_buffer(text)}"
+        payload = f"\x1b[u{clear_reply_lines(self._reply_rendered_lines)}{format_reply_buffer(text)}"
+        self._reply_rendered_lines = count_reply_lines(text)
         os.write(stdout_fd, payload.encode("utf-8"))
 
     def _clear_reply_buffer(self, stdout_fd: int) -> None:
-        os.write(stdout_fd, b"\x1b[u\x1b[J")
+        payload = f"\x1b[u{clear_reply_lines(self._reply_rendered_lines)}"
+        self._reply_rendered_lines = 0
+        os.write(stdout_fd, payload.encode("utf-8"))
 
     def _render_status(self, stdout_fd: int) -> None:
         if not self._llm_active:
@@ -220,6 +225,22 @@ def format_reply_buffer(text: str) -> str:
     if not lines:
         return "> "
     return "\n".join(f"> {lines[0]}" if index == 0 else f"  {line}" for index, line in enumerate(lines))
+
+
+def count_reply_lines(text: str) -> int:
+    return len(text.split("\n"))
+
+
+def clear_reply_lines(line_count: int) -> str:
+    if line_count <= 0:
+        return ""
+    parts: list[str] = []
+    for index in range(line_count):
+        parts.append("\r\x1b[2K")
+        if index < line_count - 1:
+            parts.append("\n")
+    parts.append("\x1b[1G")
+    return "".join(parts)
 
 
 def stream_boundary(kind: str, session_id: str) -> bytes:

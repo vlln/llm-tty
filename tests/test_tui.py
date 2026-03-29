@@ -1,6 +1,6 @@
 import unittest
 
-from llm_tty.tui import format_reply_buffer
+from llm_tty.tui import clear_reply_lines, count_reply_lines, format_reply_buffer
 
 
 class FormatReplyBufferTest(unittest.TestCase):
@@ -11,6 +11,15 @@ class FormatReplyBufferTest(unittest.TestCase):
         self.assertEqual(
             format_reply_buffer("first line\nsecond line\n"),
             "> first line\n  second line\n  ",
+        )
+
+    def test_count_reply_lines_tracks_trailing_newline(self) -> None:
+        self.assertEqual(count_reply_lines("first line\nsecond line\n"), 3)
+
+    def test_clear_reply_lines_only_clears_rendered_block(self) -> None:
+        self.assertEqual(
+            clear_reply_lines(3),
+            "\r\x1b[2K\n\r\x1b[2K\n\r\x1b[2K\x1b[1G",
         )
 
 
