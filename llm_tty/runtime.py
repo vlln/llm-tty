@@ -72,7 +72,7 @@ def run_session(
 
         while True:
             try:
-                reply = complete(client, context, session_store)
+                reply = complete(client, context)
             except RuntimeError as exc:
                 session_store.append_event("runtime.error", {"text": str(exc)})
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
@@ -103,7 +103,7 @@ def run_session(
         tell_server.close()
 
 
-def complete(client: LLMClient, context: ContextManager, session_store: SessionStore) -> str:
+def complete(client: LLMClient, context: ContextManager) -> str:
     context.compact_if_needed()
     last_error: Exception | None = None
     for _ in range(3):

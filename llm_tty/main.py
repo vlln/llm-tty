@@ -10,7 +10,7 @@ from .tell_server import TellHub
 from .tui import TUI
 
 
-def parse_args() -> argparse.Namespace:
+def main() -> int:
     parser = argparse.ArgumentParser(
         prog="llm-tty",
         usage="llm-tty [options] [prompt]",
@@ -18,11 +18,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--command", help="Program to run inside the tty")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
-    return parser.parse_args()
-
-
-def main() -> int:
-    args = parse_args()
+    args = parser.parse_args()
     project_root = Path(__file__).resolve().parent.parent
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)

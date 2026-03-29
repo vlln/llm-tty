@@ -6,7 +6,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Empty, Queue
 import socket
 from threading import Event, Lock, Thread
-from typing import Callable
 from urllib.parse import parse_qs
 
 
@@ -45,10 +44,6 @@ class TellHub:
             self._current.response = reply
             self._current.done.set()
             self._current = None
-
-    def cancel_current(self) -> None:
-        self.submit_reply("")
-
 
 class TellServer:
     def __init__(self, hub: TellHub, port: int = 9595) -> None:

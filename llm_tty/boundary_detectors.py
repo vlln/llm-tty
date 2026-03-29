@@ -53,15 +53,8 @@ def resolve_target(command_text: str | None) -> SessionTarget:
     if command_text:
         command = shlex.split(command_text, posix=(os.name != "nt"))
     else:
-        command = default_command()
+        command = ["pwsh", "-NoLogo"] if os.name == "nt" else [os.environ.get("SHELL", "/bin/bash"), "-i"]
     return SessionTarget(command=command, env={}, detector=PromptDetector(patterns=HARD_BOUNDARY_PATTERNS))
-
-
-def default_command() -> list[str]:
-    if os.name == "nt":
-        return ["pwsh", "-NoLogo"]
-    shell = os.environ.get("SHELL", "/bin/bash")
-    return [shell, "-i"]
 
 
 def read_turn(
@@ -96,8 +89,5 @@ def read_turn(
                 if not any(part.strip() for part in chunks):
                     continue
             break
-    return TurnResult(
-        output="\n".join(part for part in chunks if part.strip()),
-        prompt=current_prompt,
-        exit_code=None,
-    )
+    exit_code = bridge.wait() if frame.reason == "eof" else None
+    return TurnResult(output="\n".join(part for part in chunks if part.strip()), prompt=current_prompt, exit_code=exit_code)
