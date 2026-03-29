@@ -37,6 +37,7 @@ class PTYBridge:
         self.pid: int | None = None
         self.master_fd: int | None = None
         self.exit_status: int | None = None
+        self._pending_echo = bytearray()
 
     def start(self) -> None:
         pid, master_fd = pty.fork()
@@ -68,7 +69,8 @@ class PTYBridge:
                     return Frame(text=self._decode(chunks), reason="eof")
                 if not chunk:
                     return Frame(text=self._decode(chunks), reason="eof")
-                self._append_tty_log(chunk)
+                visible = self._strip_pending_echo(chunk)
+                self._append_tty_log(visible)
                 chunks.append(chunk)
                 continue
             if chunks:
@@ -79,7 +81,10 @@ class PTYBridge:
     def send_text(self, text: str) -> None:
         if self.master_fd is None:
             raise RuntimeError("pty bridge not started")
-        os.write(self.master_fd, (text if text.endswith("\n") else f"{text}\n").encode("utf-8"))
+        payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
+        self._pending_echo.extend(payload)
+        self._append_tty_log(payload)
+        os.write(self.master_fd, payload)
 
     def send_bytes(self, data: bytes) -> None:
         if self.master_fd is None:
@@ -131,8 +136,26 @@ class PTYBridge:
     def _append_tty_log(self, chunk: bytes) -> None:
         if self.tty_log_path is None:
             return
+        if not chunk:
+            return
         with self.tty_log_path.open("ab") as fh:
             fh.write(chunk)
+
+    def _strip_pending_echo(self, chunk: bytes) -> bytes:
+        if not chunk or not self._pending_echo:
+            return chunk
+        if chunk.startswith(self._pending_echo):
+            matched = len(self._pending_echo)
+            self._pending_echo.clear()
+            return chunk[matched:]
+        index = 0
+        limit = min(len(chunk), len(self._pending_echo))
+        while index < limit and chunk[index] == self._pending_echo[index]:
+            index += 1
+        if index:
+            del self._pending_echo[:index]
+            return chunk[index:]
+        return chunk
 
     @staticmethod
     def _decode_status(status: int) -> int:

@@ -68,15 +68,18 @@ def run_session(
             if control is not None:
                 bridge.send_bytes(control)
                 pending_echo: list[str] = []
+                wait_for_prompt = True
             else:
                 bridge.send_text(reply)
                 pending_echo = [line for line in reply.strip().splitlines() if line.strip()]
+                wait_for_prompt = False
             ui.post("activity", "tty")
             shell_output, current_prompt, exit_code = read_turn(
                 bridge,
                 pending_echo,
                 current_prompt,
                 target.shell,
+                wait_for_prompt,
             )
             if shell_output:
                 ui.post_message("shell", shell_output)
@@ -113,6 +116,7 @@ def read_turn(
     pending_echo: list[str],
     current_prompt: str,
     shell: object | None,
+    wait_for_prompt: bool = False,
 ) -> tuple[str, str, int | None]:
     chunks: list[str] = []
 
@@ -130,8 +134,11 @@ def read_turn(
         if frame.reason == "eof":
             return "\n".join(part for part in chunks if part.strip()), current_prompt, bridge.wait()
         if frame.reason == "idle":
-            if shell is not None and not prompt and not any(part.strip() for part in chunks):
-                continue
+            if shell is not None and not prompt:
+                if wait_for_prompt:
+                    continue
+                if not any(part.strip() for part in chunks):
+                    continue
             break
     return "\n".join(part for part in chunks if part.strip()), current_prompt, None
 

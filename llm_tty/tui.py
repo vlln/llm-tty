@@ -211,9 +211,6 @@ class TUI:
                     if not self._prompt:
                         continue
                     if byte in {0x0D, 0x0A}:
-                        payload = (self._input_buffer + "\r\n").encode("utf-8")
-                        self._append_tty_bytes(payload)
-                        offset = self.tty_log_path.stat().st_size
                         os.write(stdout_fd, b"\r\n")
                         self._answers.put(self._input_buffer)
                         self._prompt = ""
@@ -260,7 +257,6 @@ class TUI:
         if not self._prompt:
             return
         if key in ("\n", "\r", curses.KEY_ENTER):
-            self._append_tty_bytes((self._input_buffer + "\r\n").encode("utf-8"))
             self._answers.put(self._input_buffer)
             self._prompt = ""
             self._input_buffer = ""
@@ -322,13 +318,6 @@ class TUI:
             return raw
         index = int(time.monotonic() * 8) % len(raw)
         return raw[index]
-
-    def _append_tty_bytes(self, data: bytes) -> None:
-        if not data:
-            return
-        with self.tty_log_path.open("ab") as fh:
-            fh.write(data)
-
 
 def display_width(text: str) -> int:
     width = 0
