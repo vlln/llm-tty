@@ -26,6 +26,8 @@ class TUI:
         self._display_mode = "dialog"
         self._running = True
         self._events_offset = 0
+        self._assistant_executed = False
+        self._control_reply_via_tty = False
 
     def run(self) -> bool:
         try:
@@ -91,17 +93,21 @@ class TUI:
         if not isinstance(data, dict):
             return
         if event_type == "assistant.output":
+            self._assistant_executed = False
             self._append_message("assistant", str(data.get("text", "")))
-        elif event_type == "user.input":
-            self._append_message("shell", str(data.get("text", "")))
         elif event_type == "runtime.error":
             self._append_message("error", str(data.get("text", "")))
+        elif event_type == "tty.input":
+            self._assistant_executed = True
         elif event_type == "tty.output":
             self._append_message("shell", str(data.get("text", "")))
         elif event_type == "control.ask_user":
+            self._control_reply_via_tty = self._assistant_executed
             self._prompt = str(data.get("text", ""))
             self._input_buffer = ""
         elif event_type == "control.user_reply":
+            if not self._control_reply_via_tty:
+                self._append_message("shell", str(data.get("text", "")))
             self._prompt = ""
             self._input_buffer = ""
         elif event_type == "phase.changed":
