@@ -136,7 +136,7 @@ class TUI:
         reply = self._read_buffered_input(
             stdin_fd,
             stdout_fd,
-            leading_newline=True,
+            leading_newline=False,
             clear_on_submit=True,
         )
         self._tell_hub.submit_reply(reply)
@@ -274,4 +274,5 @@ def rewind_reply_block(line_count: int) -> str:
 
 def stream_boundary(kind: str, session_id: str) -> bytes:
     label = "llm-tty begin" if kind == "begin" else "llm-tty end"
-    return f"\n----- {label}: {session_id} -----\n".encode("utf-8")
+    prefix = "" if kind == "begin" else "\n"
+    return f"{prefix}----- {label}: {session_id} -----\n".encode("utf-8")
