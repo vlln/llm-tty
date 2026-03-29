@@ -117,20 +117,21 @@ class TUI:
             self._running = False
 
     def _render_dialog_screen(self, stdscr: curses.window) -> None:
-        stdscr.erase()
         height, width = stdscr.getmaxyx()
-        output_height = max(3, height - 4)
+        output_height = max(3, height - 2)
         header = f"llm-tty session {self.session_id} | dialog | {self._phase} {self._activity_indicator()}"
+        stdscr.move(0, 0)
+        stdscr.clrtoeol()
         stdscr.addnstr(0, 0, header, width - 1)
         stdscr.hline(1, 0, ord("-"), max(1, width - 1))
-        self._render_dialog(stdscr, height, width, output_height)
-        stdscr.hline(height - 2, 0, ord("-"), max(1, width - 1))
-        input_line = f"input> {self._input_buffer}" if self._prompt else "agent running; input locked"
-        stdscr.addnstr(height - 1, 0, input_line, width - 1)
-        stdscr.move(height - 1, min(display_width(input_line), max(0, width - 1)))
+        cursor_row, cursor_col = self._render_dialog(stdscr, height, width, output_height)
+        for row in range(cursor_row + 1, height):
+            stdscr.move(row, 0)
+            stdscr.clrtoeol()
+        stdscr.move(cursor_row, min(cursor_col, max(0, width - 1)))
         stdscr.refresh()
 
-    def _render_dialog(self, stdscr: curses.window, height: int, width: int, output_height: int) -> None:
+    def _render_dialog(self, stdscr: curses.window, height: int, width: int, output_height: int) -> tuple[int, int]:
         wrapped_lines: list[tuple[str, str, str]] = []
         for role, kind, text in self._lines[-400:]:
             indent = 0 if kind == "header" else 4 if role == "assistant" else 6 if role == "shell" else 0
@@ -138,10 +139,24 @@ class TUI:
             parts = textwrap.wrap(text, width=available) or [""]
             for part in parts:
                 wrapped_lines.append((role, kind, part))
+        prompt_start: int | None = None
+        if self._prompt:
+            prompt_start = len(wrapped_lines)
+            prompt_text = self._input_buffer
+            available = max(1, width - 1 - 6)
+            parts = textwrap.wrap(prompt_text, width=available) or [""]
+            for index, part in enumerate(parts):
+                prefix = "└ " if index == len(parts) - 1 else "│ "
+                wrapped_lines.append(("shell", "shell", f"{prefix}{part}"))
         visible = wrapped_lines[-(output_height - 2) :]
+        prompt_row = min(height - 1, len(visible) + 1)
+        prompt_col = 0
         for idx, (role, kind, line) in enumerate(visible, start=2):
             if idx >= height - 2:
                 break
+            stdscr.move(idx, 0)
+            stdscr.clrtoeol()
+            absolute_index = len(wrapped_lines) - len(visible) + (idx - 2)
             indent = 0 if kind == "header" else 4 if role == "assistant" else 6 if role == "shell" else 0
             if role == "shell" and line[:2] in {"│ ", "└ "}:
                 stdscr.addnstr(idx, indent, line[:2], 2, curses.color_pair(7))
@@ -157,7 +172,15 @@ class TUI:
                 elif role == "error":
                     color = curses.color_pair(6)
                 stdscr.addnstr(idx, indent, line, max(1, width - 1 - indent), color)
-
+            if self._prompt and prompt_start is not None and absolute_index >= prompt_start:
+                prompt_row = idx
+                prompt_col = indent + 2 + display_width(line[2:]) if line[:2] in {"│ ", "└ "} else indent + display_width(line)
+        if not visible:
+            for row in range(2, height):
+                stdscr.move(row, 0)
+                stdscr.clrtoeol()
+            return 2, 0
+        return prompt_row, prompt_col
     def _run_stream_mode(self, stdscr: curses.window) -> None:
         stdin_fd = sys.stdin.fileno()
         stdout_fd = sys.stdout.fileno()
@@ -169,7 +192,6 @@ class TUI:
         tty.setraw(stdin_fd)
 
         try:
-            os.write(stdout_fd, b"\x1b[2J\x1b[H")
             offset = self._flush_events(stdout_fd, offset)
             while self._running and self._display_mode == "stream":
                 self._poll_events()
@@ -208,7 +230,6 @@ class TUI:
             curses.reset_prog_mode()
             stdscr.keypad(True)
             stdscr.timeout(50)
-            stdscr.erase()
             stdscr.refresh()
 
     def _flush_events(self, stdout_fd: int, offset: int) -> int:
