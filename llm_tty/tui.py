@@ -63,6 +63,7 @@ class TUI:
                     if byte == 0x03:
                         raise KeyboardInterrupt
         finally:
+            self._clear_status(stdout_fd)
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             os.write(stdout_fd, stream_boundary("end", self.session_id))
 
@@ -211,13 +212,24 @@ class TUI:
         os.write(stdout_fd, payload.encode("utf-8"))
 
     def _render_status(self, stdout_fd: int) -> None:
-        return
+        if not self._llm_active:
+            return
+        frame = "|/-\\"[self._spinner_index % 4]
+        self._spinner_index += 1
+        self._write_status(stdout_fd, f"Thinking {frame}")
 
     def _clear_status(self, stdout_fd: int) -> None:
-        return
+        self._write_status(stdout_fd, "")
 
     def _write_status(self, stdout_fd: int, text: str) -> None:
-        return
+        try:
+            lines = os.get_terminal_size(stdout_fd).lines
+        except OSError:
+            return
+        if lines < 1:
+            return
+        payload = f"\x1b[s\x1b[{lines};1H\x1b[2K{text}\x1b[u"
+        os.write(stdout_fd, payload.encode("utf-8"))
 
     def _reserve_status_line(self, stdout_fd: int) -> None:
         return
