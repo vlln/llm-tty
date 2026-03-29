@@ -341,8 +341,17 @@ def display_width(text: str) -> int:
 
 def render_stream_event(event_type: str, text: str) -> bytes:
     if event_type == "tty.input":
-        text = text.replace("\n", "\r\n")
-        text = text.replace("\x03", "^C")
-        text = text.replace("\x04", "^D")
-        text = text.replace("\x1a", "^Z")
+        text = render_visible_input(text)
     return text.encode("utf-8")
+
+
+def render_visible_input(text: str) -> str:
+    visible = text
+    if visible.endswith("\r\n"):
+        visible = visible[:-2]
+    elif visible.endswith("\n") or visible.endswith("\r"):
+        visible = visible[:-1]
+    visible = visible.replace("\x03", "^C")
+    visible = visible.replace("\x04", "^D")
+    visible = visible.replace("\x1a", "^Z")
+    return visible
