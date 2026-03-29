@@ -2,14 +2,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
 import shlex
 
 from .pty_bridge import Frame, PTYBridge
 
 
-SHELL_PROMPT_RE = re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$")
+HARD_BOUNDARY_PATTERNS = [
+    re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$"),
+    re.compile(r"^>>> ?$"),
+    re.compile(r"^\.\.\. ?$"),
+    re.compile(r"^> ?$"),
+    re.compile(r"^\.\.\. ?$"),
+    re.compile(r"^sqlite> ?$"),
+    re.compile(r"^\s*\.\.\.> ?$"),
+    re.compile(r"^[^>\n]+=> ?$"),
+    re.compile(r"^[^>\n]+-> ?$"),
+    re.compile(r"^mysql> ?$"),
+    re.compile(r"^    -> ?$"),
+    re.compile(r"^PS .+> ?$"),
+    re.compile(r"^[A-Za-z]:\\.*> ?$"),
+    re.compile(r"^\(gdb\) ?$"),
+    re.compile(r"^irb\(.*\):\d+:\d+[>*\"] ?$"),
+]
 
 
 @dataclass
@@ -27,13 +42,17 @@ class TurnResult:
 
 
 class PromptDetector:
-    def __init__(self, prompt_re: re.Pattern[str]) -> None:
-        self.prompt_re = prompt_re
+    def __init__(self, patterns: list[re.Pattern[str]]) -> None:
+        self.patterns = patterns
 
     def detect(self, text: str) -> str:
         for line in reversed(text.splitlines()):
-            if line.strip() and self.prompt_re.match(line.rstrip()):
-                return line
+            stripped = line.rstrip()
+            if not stripped:
+                continue
+            for pattern in self.patterns:
+                if pattern.match(stripped):
+                    return line
         return ""
 
 
@@ -54,12 +73,7 @@ def default_command() -> list[str]:
 
 
 def build_boundary_detector(command: list[str]) -> PromptDetector | None:
-    if os.name == "nt":
-        return None
-    executable = Path(command[0]).name
-    if executable not in {"bash", "zsh", "sh"}:
-        return None
-    return PromptDetector(prompt_re=SHELL_PROMPT_RE)
+    return PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
 
 
 def apply_boundary_detectors(target: SessionTarget) -> SessionTarget:

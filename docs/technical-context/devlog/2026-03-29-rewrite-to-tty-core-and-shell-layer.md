@@ -16,7 +16,7 @@
 
 ## 当前状态
 
-- `bash`：支持 boundary detector
+- 默认会启用 boundary detector
 - `python -q` 等其他程序：只走 tty core
 - 用户通信：通过本地 HTTP tell endpoint + `curl`
 - TUI：已删除 `dialog`，只保留单一 `stream`
@@ -25,6 +25,7 @@
 - TUI 改为只 tail `events.jsonl`，并直接监听 tell 请求、回传用户回复
 - `tty.input` 现已收敛为“一次已提交输入的可见文本”；不再记录提交换行，也不再依赖 input echo 剥离
 - boundary module 现在统一承载边界逻辑：内部同时处理通用 `idle/EOF` 与强边界检测
+- 强边界检测已扩展到常见 shell、Python REPL、Node REPL、SQL prompt、PowerShell 等
 - 启动时的初始 `curl ... tell=已就绪...` 改为真实送入 shell，同时写入 context，而不再伪造视图事件
 - `phase.changed`、`control.ask_user`、`control.user_reply` 已从主事件协议中删除
 - `assistant.output`、`user.input` 也已删除；会话语义统一只保留在 `context.message`

@@ -17,11 +17,11 @@
   - 可选增强层
   - 统一承载边界逻辑
   - 包括通用边界：`idle` / `EOF`
-  - 以及强边界检测，例如 prompt
+  - 以及强边界检测，例如 shell prompt、Python `>>>`、Node `>`、SQL prompt
 
 这意味着：
 
-- 默认 `bash` 会启用 boundary detector
+- 默认启用 boundary detector
 - `python -q`、`sqlite3` 等其他程序只走 tty core
 - boundary module 内部同时处理通用边界和强边界
 
@@ -113,7 +113,7 @@ llm_tty/
 
 ## 已知限制
 
-- 当前只内置了针对常见 shell prompt 的 detector
+- 当前内置了常见 shell、Python、Node、SQL、PowerShell 等 prompt detector
 - 用户通信依赖环境中可用的 HTTP 能力，例如 `curl`
 - 会话内置一个本地 `127.0.0.1:9595` tell endpoint
 - 当前帧分隔主要依赖静默超时
