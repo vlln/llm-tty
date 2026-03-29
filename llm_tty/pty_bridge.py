@@ -142,7 +142,7 @@ class PTYBridge:
         return b"".join(chunks).decode("utf-8", errors="replace")
 
     def _normalize(self, text: str) -> str:
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
         text = ANSI_OSC_RE.sub("", text)
         return ANSI_CSI_RE.sub("", text)
 

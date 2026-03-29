@@ -50,7 +50,7 @@ def run_session(
     answer = prompt.strip() or wait_for_initial_input(ui, session_store)
 
     try:
-        ui.post_message("user", answer)
+        ui.post_message("shell", answer)
         session_store.append_event("user.input", {"text": answer})
         if answer.strip() == "/exit":
             ui.post("status", "stopped")
