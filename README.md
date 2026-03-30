@@ -2,7 +2,7 @@
 
 `llm-tty` 把一个 LLM 直接接到真实 pty 前面。
 
-它启动一个前台交互程序，把模型回复写进该程序，把程序输出再送回模型。默认执行环境是本地 shell，也可以显式换成 docker / ssh，或指定任意前台程序，例如 `python3 -q`、`sqlite3` 或其他行式 CLI。
+它启动一个前台交互程序，把模型回复写进该程序，把程序输出再送回模型。默认执行环境是本地 shell；如果需要远端、容器或任意自定义计算环境，则通过用户提供的启动脚本建立。
 
 ## 核心模型
 
@@ -76,41 +76,45 @@ llm-tty "检查当前环境，然后告诉我你的计划。"
 python3 -m llm_tty.main --program "python3 -q" "输出 6*7，然后退出。"
 ```
 
-显式指定执行环境：
-
-```bash
-python3 -m llm_tty.main --env docker --docker-container devbox "检查当前容器环境。"
-python3 -m llm_tty.main --env ssh --ssh-host user@example.com "检查远端环境。"
-```
-
 在启动前执行一段 bootstrap：
 
 ```bash
 python3 -m llm_tty.main --bootstrap "source .env" "读取环境后告诉我下一步。"
 ```
 
-如果 docker 容器内无法通过 `host.docker.internal` 访问宿主 tell 服务，可以显式指定容器里可达的宿主地址：
-
-```bash
-python3 -m llm_tty.main --env docker --docker-container devbox --docker-tell-host 172.17.0.1 "检查容器环境。"
-```
-
-如果远端 SSH 需要自定义认证或启动链，可以把完整启动命令留在 `ssh` 环境内部：
+如果需要在任意计算环境里启动前台程序，直接提供启动脚本：
 
 ```bash
 python3 -m llm_tty.main \
-  --env ssh \
-  --ssh-host user@example.com \
-  --ssh-launcher 'sshpass -p secret ssh -tt -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}' \
+  --launcher './scripts/start-mbp-b003.sh' \
   "检查远端环境。"
 ```
 
-可用占位符：
+启动脚本会收到以下环境变量：
 
-- `{host}`
-- `{remote_command}`
-- `{local_tell_port}`
-- `{remote_tell_port}`
+- `LLM_TTY_TELL_HOST`
+- `LLM_TTY_TELL_PORT`
+- `LLM_TTY_TELL_URL`
+- `LLM_TTY_PROGRAM`
+- `LLM_TTY_BOOTSTRAP`
+- `LLM_TTY_CWD`
+- `LLM_TTY_DEFAULT_SHELL`
+
+脚本职责只有两件事：
+
+1. 自己处理认证、建连、挂载、端口转发、进入容器或远端机器
+2. 在目标环境中准备好 `LLM_TTY_TELL_URL`，然后 `exec` 最终前台程序
+
+如果需要先跑一段交互式启动前程序，例如 SSH 密码登录：
+
+```bash
+python3 -m llm_tty.main \
+  --prepare './scripts/login-mbp-b003.sh' \
+  --launcher './scripts/start-mbp-b003.sh' \
+  "检查远端环境。"
+```
+
+`--prepare` 会在 `llm-tty` 启动 TUI 和 runtime 之前直接接管当前终端；这段交互不进入模型上下文，也不属于 `llm-tty` 会话本身。
 
 ## 运行结果
 
@@ -131,7 +135,7 @@ TUI 只 tail `events.jsonl`。
 llm_tty/
   main.py               # CLI 入口
   runtime.py            # 会话主循环
-  environment.py        # 执行环境解析（local / docker / ssh）
+  environment.py        # 本地默认环境与通用启动脚本接入
   pty_bridge.py         # pty 启动、读写、切帧
   boundary_detectors.py # prompt 等强边界检测
   llm_client.py         # OpenAI-compatible client
@@ -153,24 +157,8 @@ llm_tty/
 - 强边界检测只覆盖少量高置信 prompt
 - 当前更适合 shell、Python REPL、SQLite 这类行式程序
 - 复杂全屏终端程序不保证正确显示
-- 内建 `local/docker/ssh` 都把 `tell` 作为唯一出口；当前实现依赖前台环境里可用的 HTTP 客户端，例如 `curl`
-- `docker` 当前默认通过 `host.docker.internal` 回连 tell；若环境不支持，需要显式传 `--docker-tell-host`
-- `ssh` 当前通过 `ssh -R` 建立 tell 反向端口转发，依赖远端允许该转发方式
-- 如需密码、跳板机或自定义认证链，放进 `--ssh-launcher`，不要进入 `llm-tty` runtime
-
-如果 SSH 需要先交互式登录，再把控制权交回 `llm-tty`，可以先跑一个启动前 prepare 阶段：
-
-```bash
-python3 -m llm_tty.main \
-  --env ssh \
-  --ssh-host user@example.com \
-  --ssh-control-path /tmp/llm-tty-ssh.sock \
-  --ssh-prepare 'ssh -tt -o ControlMaster=yes -o ControlPersist=yes -o ControlPath={control_path} {host} exit' \
-  --ssh-launcher 'ssh -tt -o ControlPath={control_path} -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}' \
-  "检查远端环境。"
-```
-
-`--ssh-prepare` 会在 `llm-tty` 启动 TUI 和 runtime 之前直接接管当前终端；这段交互不进入模型上下文，也不属于 `llm-tty` 会话本身。
+- 内建本地 shell 把 `tell` 作为唯一出口；通用启动脚本模式也必须在目标环境里准备同一出口
+- 远端、容器、认证、挂载、端口转发全部由用户脚本负责；`llm-tty` 不再内置固定的 ssh/docker 启动参数
 
 ## 相关文档
 

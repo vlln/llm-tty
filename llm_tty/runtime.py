@@ -3,7 +3,6 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
-import socket
 
 from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
 from .context import ContextManager
@@ -53,15 +52,10 @@ def read_turn(
 
 def run_session(
     prompt: str,
-    env_name: str,
+    launcher: str | None,
     program: str | None,
     bootstrap: str | None,
     cwd: str | None,
-    docker_container: str | None,
-    docker_tell_host: str | None,
-    ssh_host: str | None,
-    ssh_launcher: str | None,
-    ssh_control_path: str | None,
     project_root: Path,
     tell_hub: TellHub,
     session_store: SessionStore,
@@ -71,19 +65,12 @@ def run_session(
     # 先启动本地 tell 服务，再据此解析执行环境中的可达地址
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
-    ssh_tell_port = _find_free_port() if env_name == "ssh" else None
     environment = resolve_environment(
-        env_name=env_name,
+        launcher_text=launcher,
         program_text=program,
         bootstrap_text=bootstrap,
-        docker_container=docker_container,
-        docker_tell_host=docker_tell_host,
-        ssh_host=ssh_host,
-        ssh_launcher=ssh_launcher,
-        ssh_control_path=ssh_control_path,
         cwd=cwd,
         tell_port=tell_server.port,
-        ssh_tell_port=ssh_tell_port,
     )
     if environment.tell_server_host != tell_server.host:
         tell_server.close()
@@ -213,9 +200,3 @@ def truncate_after_escape(reply: str, escape_marker: str) -> tuple[str, bool]:
 def is_escape_line(line: str, escape_marker: str) -> bool:
     stripped = line.strip()
     return bool(stripped) and ("LLM_TTY_TELL_URL" in stripped or escape_marker in stripped)
-
-
-def _find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
