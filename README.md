@@ -105,16 +105,15 @@ python3 -m llm_tty.main \
 1. 自己处理认证、建连、挂载、端口转发、进入容器或远端机器
 2. 在目标环境中准备好 `LLM_TTY_TELL_URL`，然后 `exec` 最终前台程序
 
-如果需要先跑一段交互式启动前程序，例如 SSH 密码登录：
+如果环境启动本身需要交互，例如 SSH 密码登录，也应当放进同一个启动脚本里处理：
 
 ```bash
 python3 -m llm_tty.main \
-  --prepare './scripts/login-mbp-b003.sh' \
   --launcher './scripts/start-mbp-b003.sh' \
   "检查远端环境。"
 ```
 
-`--prepare` 会在 `llm-tty` 启动 TUI 和 runtime 之前直接接管当前终端；这段交互不进入模型上下文，也不属于 `llm-tty` 会话本身。
+也就是说，启动脚本可以先交互认证，再继续建立环境，最后 `exec` 成正式前台程序；`llm-tty` 只消费这条统一的启动路径。
 
 ## 运行结果
 
