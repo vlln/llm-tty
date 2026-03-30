@@ -39,18 +39,19 @@ class TellHub:
 
 
 class TellServer:
-    def __init__(self, hub: TellHub, port: int = 0) -> None:
+    def __init__(self, hub: TellHub, port: int = 0, host: str = "127.0.0.1") -> None:
         self.hub = hub
+        self.host = host
         self._servers: list[ThreadingHTTPServer] = []
         self._threads: list[Thread] = []
         handler = self._build_handler()
 
         # 端口设为 0，由操作系统自动分配一个随机可用端口，彻底解决并发部署时的端口冲突问题
-        primary = ThreadingHTTPServer(("127.0.0.1", port), handler)
+        primary = ThreadingHTTPServer((host, port), handler)
         self.port = primary.server_address[1]
         self._servers.append(primary)
-        
-        if socket.has_ipv6:
+
+        if host == "127.0.0.1" and socket.has_ipv6:
             try:
                 class IPv6Server(ThreadingHTTPServer):
                     address_family = socket.AF_INET6

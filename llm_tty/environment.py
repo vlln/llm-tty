@@ -12,6 +12,7 @@ class EnvironmentSpec:
     cwd: str | None
     display_name: str
     prompt_text: str
+    tell_server_host: str = "127.0.0.1"
     ready_command: str | None = None
 
 
@@ -21,15 +22,17 @@ def resolve_environment(
     program_text: str | None,
     bootstrap_text: str | None,
     docker_container: str | None,
+    docker_tell_host: str | None,
     ssh_host: str | None,
     cwd: str | None,
-    tell_url: str,
+    tell_port: int,
 ) -> EnvironmentSpec:
     normalized_program = (program_text or "").strip()
     normalized_bootstrap = (bootstrap_text or "").strip()
     default_shell = os.environ.get("SHELL", "/bin/bash")
 
     if env_name == "local":
+        tell_url = f"127.0.0.1:{tell_port}"
         env = {"LLM_TTY_TELL_URL": tell_url}
         prompt_text = (
             "当前执行环境是本地前台程序。"
@@ -44,6 +47,7 @@ def resolve_environment(
                 cwd=cwd,
                 display_name="local",
                 prompt_text=prompt_text,
+                tell_server_host="127.0.0.1",
                 ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
             )
         script = _build_bootstrap_script(
@@ -58,12 +62,17 @@ def resolve_environment(
             cwd=None,
             display_name="local",
             prompt_text=prompt_text,
+            tell_server_host="127.0.0.1",
             ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
         )
 
     if env_name == "docker":
         if not docker_container:
             raise ValueError("--docker-container is required when --env docker")
+        container_tell_host = (docker_tell_host or "host.docker.internal").strip()
+        if not container_tell_host:
+            raise ValueError("--docker-tell-host must not be empty when --env docker")
+        tell_url = f"{container_tell_host}:{tell_port}"
         script = _build_bootstrap_script(
             program_text=normalized_program or "/bin/bash -i",
             bootstrap_text=normalized_bootstrap,
@@ -81,12 +90,14 @@ def resolve_environment(
                 'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
                 "如果容器内没有可用 HTTP 客户端，直接让前台程序退出。"
             ),
+            tell_server_host="0.0.0.0",
             ready_command=None,
         )
 
     if env_name == "ssh":
         if not ssh_host:
             raise ValueError("--ssh-host is required when --env ssh")
+        tell_url = f"127.0.0.1:{tell_port}"
         script = _build_bootstrap_script(
             program_text=normalized_program or "/bin/bash -i",
             bootstrap_text=normalized_bootstrap,
@@ -94,7 +105,16 @@ def resolve_environment(
             exports={"LLM_TTY_TELL_URL": tell_url},
         )
         return EnvironmentSpec(
-            command=["ssh", "-tt", ssh_host, "/bin/bash", "-lc", script],
+            command=[
+                "ssh",
+                "-tt",
+                "-R",
+                f"{tell_port}:127.0.0.1:{tell_port}",
+                ssh_host,
+                "/bin/bash",
+                "-lc",
+                script,
+            ],
             env={},
             cwd=None,
             display_name=f"ssh:{ssh_host}",
@@ -104,6 +124,7 @@ def resolve_environment(
                 'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
                 "如果远端环境无法访问该出口，直接让前台程序退出。"
             ),
+            tell_server_host="127.0.0.1",
             ready_command=None,
         )
 

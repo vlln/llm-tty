@@ -89,6 +89,12 @@ python3 -m llm_tty.main --env ssh --ssh-host user@example.com "检查远端环�
 python3 -m llm_tty.main --bootstrap "source .env" "读取环境后告诉我下一步。"
 ```
 
+如果 docker 容器内无法通过 `host.docker.internal` 访问宿主 tell 服务，可以显式指定容器里可达的宿主地址：
+
+```bash
+python3 -m llm_tty.main --env docker --docker-container devbox --docker-tell-host 172.17.0.1 "检查容器环境。"
+```
+
 ## 运行结果
 
 每次会话都会写到 `session/<session_id>/`：
@@ -131,7 +137,8 @@ llm_tty/
 - 当前更适合 shell、Python REPL、SQLite 这类行式程序
 - 复杂全屏终端程序不保证正确显示
 - shell 型环境下的 tell 仍依赖前台环境里可用的 HTTP 客户端，例如 `curl`
-- `docker` / `ssh` 当前只提供启动抽象，跨环境 tell 可达性仍需环境自行保证
+- `docker` 当前默认通过 `host.docker.internal` 回连 tell；若环境不支持，需要显式传 `--docker-tell-host`
+- `ssh` 当前通过 `ssh -R` 建立 tell 反向端口转发，依赖远端允许该转发方式
 
 ## 相关文档
 

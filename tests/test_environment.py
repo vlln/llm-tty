@@ -12,14 +12,16 @@ class EnvironmentResolutionTest(unittest.TestCase):
             program_text=None,
             bootstrap_text=None,
             docker_container=None,
+            docker_tell_host=None,
             ssh_host=None,
             cwd="/tmp/demo",
-            tell_url="127.0.0.1:9999",
+            tell_port=9999,
         )
 
         self.assertEqual(spec.command, [default_shell, "-i"])
         self.assertEqual(spec.env["LLM_TTY_TELL_URL"], "127.0.0.1:9999")
         self.assertEqual(spec.cwd, "/tmp/demo")
+        self.assertEqual(spec.tell_server_host, "127.0.0.1")
         self.assertIn("curl -X POST 127.0.0.1:9999", spec.ready_command)
 
     def test_local_bootstrap_wraps_program_in_shell_script(self) -> None:
@@ -29,9 +31,10 @@ class EnvironmentResolutionTest(unittest.TestCase):
             program_text="python3 -q",
             bootstrap_text="echo ready",
             docker_container=None,
+            docker_tell_host=None,
             ssh_host=None,
             cwd="/tmp/demo",
-            tell_url="127.0.0.1:9999",
+            tell_port=9999,
         )
 
         self.assertEqual(spec.command[:2], [default_shell, "-lc"])
@@ -45,28 +48,47 @@ class EnvironmentResolutionTest(unittest.TestCase):
     def test_docker_requires_container(self) -> None:
         with self.assertRaisesRegex(ValueError, "docker-container"):
             resolve_environment(
-                env_name="docker",
-                program_text=None,
-                bootstrap_text=None,
-                docker_container=None,
-                ssh_host=None,
-                cwd=None,
-                tell_url="127.0.0.1:9999",
+            env_name="docker",
+            program_text=None,
+            bootstrap_text=None,
+            docker_container=None,
+            docker_tell_host=None,
+            ssh_host=None,
+            cwd=None,
+            tell_port=9999,
             )
 
-    def test_ssh_builds_remote_shell_wrapper(self) -> None:
+    def test_docker_uses_container_reachable_tell_host(self) -> None:
+        spec = resolve_environment(
+            env_name="docker",
+            program_text="python3 -q",
+            bootstrap_text="echo ready",
+            docker_container="devbox",
+            docker_tell_host="172.17.0.1",
+            ssh_host=None,
+            cwd="/srv/app",
+            tell_port=9999,
+        )
+
+        self.assertEqual(spec.command[:5], ["docker", "exec", "-it", "devbox", "/bin/bash"])
+        self.assertEqual(spec.tell_server_host, "0.0.0.0")
+        self.assertIn("export LLM_TTY_TELL_URL=172.17.0.1:9999", spec.command[-1])
+
+    def test_ssh_builds_remote_shell_wrapper_and_reverse_tunnel(self) -> None:
         spec = resolve_environment(
             env_name="ssh",
             program_text="python3 -q",
             bootstrap_text="echo ready",
             docker_container=None,
+            docker_tell_host=None,
             ssh_host="devbox",
             cwd="/srv/app",
-            tell_url="127.0.0.1:9999",
+            tell_port=9999,
         )
 
-        self.assertEqual(spec.command[:4], ["ssh", "-tt", "devbox", "/bin/bash"])
+        self.assertEqual(spec.command[:6], ["ssh", "-tt", "-R", "9999:127.0.0.1:9999", "devbox", "/bin/bash"])
         self.assertIn("cd /srv/app", spec.command[-1])
+        self.assertIn("export LLM_TTY_TELL_URL=127.0.0.1:9999", spec.command[-1])
         self.assertIn("echo ready", spec.command[-1])
         self.assertIn("exec python3 -q", spec.command[-1])
 

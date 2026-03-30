@@ -57,6 +57,7 @@ def run_session(
     bootstrap: str | None,
     cwd: str | None,
     docker_container: str | None,
+    docker_tell_host: str | None,
     ssh_host: str | None,
     project_root: Path,
     tell_hub: TellHub,
@@ -64,19 +65,23 @@ def run_session(
 ) -> int:
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
     
-    # 启动动态端口的通信服务器
+    # 先启动本地 tell 服务，再据此解析执行环境中的可达地址
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
-    tell_url = f"127.0.0.1:{tell_server.port}"
     environment = resolve_environment(
         env_name=env_name,
         program_text=program,
         bootstrap_text=bootstrap,
         docker_container=docker_container,
+        docker_tell_host=docker_tell_host,
         ssh_host=ssh_host,
         cwd=cwd,
-        tell_url=tell_url,
+        tell_port=tell_server.port,
     )
+    if environment.tell_server_host != tell_server.host:
+        tell_server.close()
+        tell_server = TellServer(hub=tell_hub, port=tell_server.port, host=environment.tell_server_host)
+        tell_server.start()
     session_store.append_event(
         "session.started",
         {"command": environment.command, "environment": environment.display_name},

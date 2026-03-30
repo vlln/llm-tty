@@ -21,6 +21,7 @@ def main() -> int:
     parser.add_argument("--bootstrap", help="Bootstrap shell snippet to run before the foreground program starts")
     parser.add_argument("--cwd", help="Working directory inside the selected environment")
     parser.add_argument("--docker-container", help="Container name/id used when --env docker")
+    parser.add_argument("--docker-tell-host", help="Host name/IP reachable from docker container back to llm-tty tell server")
     parser.add_argument("--ssh-host", help="SSH host used when --env ssh")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     args = parser.parse_args()
@@ -42,6 +43,7 @@ def main() -> int:
                 bootstrap=args.bootstrap,
                 cwd=args.cwd,
                 docker_container=args.docker_container,
+                docker_tell_host=args.docker_tell_host,
                 ssh_host=args.ssh_host,
                 project_root=project_root,
                 tell_hub=tell_hub,
