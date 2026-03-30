@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from .runtime import create_session_runtime
@@ -10,56 +11,61 @@ from .tell_server import TellHub
 from .tui import TUI
 
 
+@dataclass
+class ResultHolder:
+    exit_code: int = 1
+    error: BaseException | None = None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="llm-tty",
         usage="llm-tty [options] [prompt]",
         description="llm-tty - starts an interactive session by default",
     )
-    parser.add_argument("--launcher", help="Startup command/script that creates the execution environment and execs the final foreground program.")
+    parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     args = parser.parse_args()
+    
     project_root = Path(__file__).resolve().parent.parent
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
+    
     runtime = create_session_runtime(
-        launcher=args.launcher,
-        project_root=project_root,
-        tell_hub=tell_hub,
-        session_store=session_store,
+        launcher=args.launcher, project_root=project_root, tell_hub=tell_hub, session_store=session_store
     )
+    
     try:
-        startup_exit_code = runtime.complete_startup()
+        if (startup_exit_code := runtime.complete_startup()) is not None:
+            runtime.close()
+            return startup_exit_code
     except BaseException:
         runtime.close()
         raise
-    if startup_exit_code is not None:
-        runtime.close()
-        return startup_exit_code
 
     ui = TUI(session_id=session_id, event_queue=session_store.event_queue, tell_hub=tell_hub)
-    holder: dict[str, int] = {"exit_code": 1}
-    error_holder: dict[str, BaseException] = {}
+    result = ResultHolder()
 
     def worker() -> None:
         try:
-            holder["exit_code"] = runtime.run(args.prompt or "")
+            result.exit_code = runtime.run(args.prompt or "")
         except BaseException as exc:
-            error_holder["error"] = exc
-            session_store.append_event("runtime.error", {"text": f"fatal: {exc}"})
+            result.error = exc
             session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
-    completed = ui.run()
-    if not completed:
+    
+    if not ui.run():
         ui.stop()
         return 130
+        
     thread.join()
-    if "error" in error_holder:
-        raise error_holder["error"]
-    return holder["exit_code"]
+    
+    if result.error:
+        raise result.error
+    return result.exit_code
 
 
 if __name__ == "__main__":

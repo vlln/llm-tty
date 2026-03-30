@@ -34,53 +34,22 @@ class SessionRuntime:
     current_prompt: str = ""
 
     def complete_startup(self) -> int | None:
-        startup_frame = self._startup_frame()
-        self.current_prompt = startup_frame.boundary or self.detector.detect(startup_frame.text)
-        if startup_frame.reason == "eof":
-            return finish_session(self.session_store, self.bridge.wait())
-        return None
+        if self.environment.display_name == "launcher":
+            frame = self.bridge.handoff_stdio_until_boundary(self.detector.detect)
+        else:
+            frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
+            
+        self.bridge.set_event_writer(self.session_store.append_event)
+        self.current_prompt = frame.boundary or self.detector.detect(frame.text)
+        
+        return self._finish(self.bridge.wait()) if frame.reason == "eof" else None
 
     def run(self, prompt: str) -> int:
         try:
-            answer = prompt.strip()
-            if answer:
-                if answer == "/exit":
-                    return finish_session(self.session_store, 0)
-                self.context.append("user", f"{answer}\n{self.current_prompt}" if self.current_prompt else answer)
-            elif self.environment.ready_command is not None:
-                self.context.append("assistant", self.environment.ready_command)
-                self.bridge.send_text(self.environment.ready_command)
-                turn = read_turn(self.bridge, self.detector, self.current_prompt, expect_prompt=True)
-                self.current_prompt = turn.prompt
-                if turn.output.strip():
-                    self.context.append("user", turn.output)
-                if turn.exit_code is not None:
-                    return finish_session(self.session_store, turn.exit_code)
-
-            while True:
-                try:
-                    reply = complete(self.client, self.context)
-                except RuntimeError as exc:
-                    self.session_store.append_event("runtime.error", {"text": str(exc)})
-                    return finish_session(self.session_store, 1, error=str(exc))
-
-                effective_reply, escape_wait = truncate_after_escape(reply, self.environment.escape_marker)
-                self.context.append("assistant", effective_reply)
-                control = control_bytes(effective_reply)
-
-                if control is not None:
-                    self.bridge.send_bytes(control)
-                    wait_for_prompt = True
-                else:
-                    self.bridge.send_text(effective_reply)
-                    wait_for_prompt = escape_wait
-
-                turn = read_turn(self.bridge, self.detector, self.current_prompt, expect_prompt=wait_for_prompt)
-                self.current_prompt = turn.prompt
-                if turn.output.strip():
-                    self.context.append("user", turn.output)
-                if turn.exit_code is not None:
-                    return finish_session(self.session_store, turn.exit_code)
+            return self._run_loop(prompt)
+        except RuntimeError as exc:
+            self.session_store.append_event("runtime.error", {"text": str(exc)})
+            return self._finish(1, error=str(exc))
         finally:
             self.close()
 
@@ -89,64 +58,91 @@ class SessionRuntime:
         self.bridge.close()
         self.tell_server.close()
 
-    def _startup_frame(self) -> Frame:
-        if self.environment.display_name == "launcher":
-            frame = self.bridge.handoff_stdio_until_boundary(self.detector.detect)
-            self.bridge.set_event_writer(self.session_store.append_event)
-            return frame
+    def _run_loop(self, prompt: str) -> int:
+        answer = prompt.strip()
+        if answer == "/exit":
+            return self._finish(0)
 
-        self.bridge.set_event_writer(self.session_store.append_event)
-        return self.bridge.read_frame(boundary_checker=self.detector.detect)
+        if answer:
+            self.context.append("user", f"{answer}\n{self.current_prompt}" if self.current_prompt else answer)
+        elif self.environment.ready_command is not None:
+            self.context.append("assistant", self.environment.ready_command)
+            self.bridge.send_text(self.environment.ready_command)
+            if (exit_code := self._process_turn(expect_prompt=True)) is not None:
+                return exit_code
 
+        while True:
+            reply = self._get_llm_reply()
+            self.context.append("assistant", reply)
+            
+            # 不截断，不解析，将 LLM 输出全量、原汁原味地打入 PTY
+            if control := self._control_bytes(reply):
+                self.bridge.send_bytes(control)
+            else:
+                self.bridge.send_text(reply)
 
-def read_turn(
-    bridge: PTYBridge,
-    detector: PromptDetector,
-    current_prompt: str,
-    expect_prompt: bool = False,
-) -> TurnResult:
-    chunks: list[str] = []
-    while True:
-        frame = bridge.read_frame(boundary_checker=detector.detect)
-        prompt = frame.boundary or detector.detect(frame.text)
-        current_prompt = prompt or current_prompt
-        
-        if frame.text:
-            chunks.append(frame.text)
-            if frame.reason == "boundary":
+            # 目标环境收到命令后执行，如果触碰了 Tell，环境自己就会挂起阻塞
+            if (exit_code := self._process_turn(expect_prompt=True)) is not None:
+                return exit_code
+
+    def _process_turn(self, expect_prompt: bool) -> int | None:
+        turn = self._read_turn(expect_prompt)
+        self.current_prompt = turn.prompt
+        if turn.output.strip():
+            self.context.append("user", turn.output)
+        return self._finish(turn.exit_code) if turn.exit_code is not None else None
+
+    def _read_turn(self, expect_prompt: bool) -> TurnResult:
+        chunks: list[str] = []
+        while True:
+            frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
+            prompt = frame.boundary or self.detector.detect(frame.text)
+            self.current_prompt = prompt or self.current_prompt
+            
+            if frame.text:
+                chunks.append(frame.text)
+                if frame.reason == "boundary":
+                    break
+                    
+            if frame.reason == "eof":
                 break
                 
-        if frame.reason == "eof":
-            output = "\n".join(part for part in chunks if part.strip())
-            return TurnResult(output=output, prompt=current_prompt, exit_code=bridge.wait())
-            
-        if frame.reason == "idle":
-            if expect_prompt and not any(part.strip() for part in chunks):
-                continue
-            break
-            
-    output = "\n".join(part for part in chunks if part.strip())
-    return TurnResult(output=output, prompt=current_prompt, exit_code=None)
+            if frame.reason == "idle":
+                # 核心同步逻辑：如果带外信道处于阻塞状态，说明目标环境正在停顿等待人类
+                # 我们继续轮询，不要误以为执行结束去打扰 LLM
+                if self.tell_hub.is_busy():
+                    continue
+                if not expect_prompt or any(p.strip() for p in chunks):
+                    break
+                
+        output = "\n".join(part for part in chunks if part.strip())
+        exit_code = self.bridge.wait() if frame.reason == "eof" else None
+        return TurnResult(output=output, prompt=self.current_prompt, exit_code=exit_code)
 
+    def _get_llm_reply(self) -> str:
+        self.context.compact_if_needed()
+        last_error: Exception | None = None
+        for _ in range(3):
+            try:
+                if reply := self.client.complete(self.context.messages()).strip():
+                    return reply
+                last_error = RuntimeError("LLM returned an empty reply")
+            except LLMError as exc:
+                last_error = exc
+            time.sleep(1)
+        raise RuntimeError(f"LLM request failed after retries: {last_error}")
 
-def run_session(
-    prompt: str,
-    launcher: str | None,
-    project_root: Path,
-    tell_hub: TellHub,
-    session_store: SessionStore,
-) -> int:
-    runtime = create_session_runtime(
-        launcher=launcher,
-        project_root=project_root,
-        tell_hub=tell_hub,
-        session_store=session_store,
-    )
-    startup_exit_code = runtime.complete_startup()
-    if startup_exit_code is not None:
-        runtime.close()
-        return startup_exit_code
-    return runtime.run(prompt)
+    def _finish(self, exit_code: int, error: str | None = None) -> int:
+        data: dict[str, object] = {"exit_code": exit_code}
+        if error is not None:
+            data["error"] = error
+        self.session_store.append_event("session.ended", data)
+        return exit_code
+
+    @staticmethod
+    def _control_bytes(reply: str) -> bytes | None:
+        normalized = reply.strip().upper().replace(" ", "").replace("-", "")
+        return {"CTRLC": b"\x03", "^C": b"\x03", "CTRLD": b"\x04", "^D": b"\x04", "CTRLZ": b"\x1a", "^Z": b"\x1a"}.get(normalized)
 
 
 def create_session_runtime(
@@ -159,22 +155,19 @@ def create_session_runtime(
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
-    environment = resolve_environment(
-        launcher_text=launcher,
-        tell_port=tell_server.port,
-        project_root=project_root,
-    )
+    
+    environment = resolve_environment(launcher_text=launcher, tell_port=tell_server.port, project_root=project_root)
     if environment.tell_server_host != tell_server.host:
         tell_server.close()
         tell_server = TellServer(hub=tell_hub, port=tell_server.port, host=environment.tell_server_host)
         tell_server.start()
-    session_store.append_event(
-        "session.started",
-        {"command": environment.command, "environment": environment.display_name},
-    )
+        
+    session_store.append_event("session.started", {"command": environment.command, "environment": environment.display_name})
     
-    system_prompt = (project_root / "SYSTEM.md").read_text(encoding="utf-8").strip()
-    system_prompt = "\n\n".join([system_prompt, environment.prompt_text])
+    system_prompt = "\n\n".join([
+        (project_root / "SYSTEM.md").read_text(encoding="utf-8").strip(),
+        environment.prompt_text
+    ])
     compact_prompt = (project_root / "COMPACT.md").read_text(encoding="utf-8").strip()
     
     client = LLMClient()
@@ -184,73 +177,11 @@ def create_session_runtime(
         initial_messages=[{"role": "system", "content": system_prompt}],
     )
 
-    bridge = PTYBridge(
-        command=environment.command,
-        env=environment.env,
-        cwd=None,
-        event_writer=None,
-    )
+    bridge = PTYBridge(command=environment.command, env=environment.env)
     bridge.start()
+    
     return SessionRuntime(
-        project_root=project_root,
-        tell_hub=tell_hub,
-        session_store=session_store,
-        detector=detector,
-        tell_server=tell_server,
-        environment=environment,
-        client=client,
-        context=context,
-        bridge=bridge,
+        project_root=project_root, tell_hub=tell_hub, session_store=session_store,
+        detector=detector, tell_server=tell_server, environment=environment,
+        client=client, context=context, bridge=bridge,
     )
-
-
-def complete(client: LLMClient, context: ContextManager) -> str:
-    context.compact_if_needed()
-    last_error: Exception | None = None
-    for _ in range(3):
-        try:
-            reply = client.complete(context.messages()).strip()
-            if reply:
-                return reply
-            last_error = RuntimeError("LLM returned an empty reply")
-            time.sleep(1)
-        except LLMError as exc:
-            last_error = exc
-            time.sleep(1)
-    raise RuntimeError(f"LLM request failed after retries: {last_error}")
-
-
-def finish_session(session_store: SessionStore, exit_code: int, error: str | None = None) -> int:
-    data: dict[str, object] = {"exit_code": exit_code}
-    if error is not None:
-        data["error"] = error
-    session_store.append_event("session.ended", data)
-    return exit_code
-
-
-def control_bytes(reply: str) -> bytes | None:
-    normalized = reply.strip().upper().replace(" ", "").replace("-", "")
-    if normalized in {"CTRLC", "^C"}:
-        return b"\x03"
-    if normalized in {"CTRLD", "^D"}:
-        return b"\x04"
-    if normalized in {"CTRLZ", "^Z"}:
-        return b"\x1a"
-    return None
-
-
-def truncate_after_escape(reply: str, escape_marker: str) -> tuple[str, bool]:
-    lines = reply.splitlines()
-    if not lines:
-        return reply, False
-    kept: list[str] = []
-    for line in lines:
-        kept.append(line)
-        if is_escape_line(line, escape_marker):
-            return "\n".join(kept), True
-    return reply, False
-
-
-def is_escape_line(line: str, escape_marker: str) -> bool:
-    stripped = line.strip()
-    return bool(stripped) and ("LLM_TTY_TELL_URL" in stripped or escape_marker in stripped)

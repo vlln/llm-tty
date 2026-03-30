@@ -19,11 +19,13 @@ class TellRequest:
 class TellHub:
     def __init__(self) -> None:
         self._requests: Queue[TellRequest] = Queue()
+        self._busy = False
 
     def request_reply(self, message: str) -> str:
         request = TellRequest(message=message, done=Event())
+        self._busy = True  # 标记当前带外信道正在阻塞等待人类
         self._requests.put(request)
-        request.done.wait()  # Event自带线程安全等待，阻塞直到 set()
+        request.done.wait()
         return request.response
 
     def next_request(self) -> TellRequest | None:
@@ -33,9 +35,12 @@ class TellHub:
             return None
 
     def submit_reply(self, request: TellRequest, reply: str) -> None:
-        # 无锁化设计：引用赋值与 Event 触发天生具有 happens-before 的内存安全
         request.response = reply
+        self._busy = False  # 人类回复完毕，释放阻塞
         request.done.set()
+
+    def is_busy(self) -> bool:
+        return self._busy
 
 
 class TellServer:
@@ -46,7 +51,6 @@ class TellServer:
         self._threads: list[Thread] = []
         handler = self._build_handler()
 
-        # 端口设为 0，由操作系统自动分配一个随机可用端口，彻底解决并发部署时的端口冲突问题
         primary = ThreadingHTTPServer((host, port), handler)
         self.port = primary.server_address[1]
         self._servers.append(primary)
@@ -55,8 +59,6 @@ class TellServer:
             try:
                 class IPv6Server(ThreadingHTTPServer):
                     address_family = socket.AF_INET6
-
-                # 强行绑定由 IPv4 Server 探索出来的同一个可用端口
                 self._servers.append(IPv6Server(("::1", self.port), handler))
             except OSError:
                 pass
@@ -78,7 +80,7 @@ class TellServer:
         hub = self.hub
 
         class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length).decode("utf-8", errors="replace")
                 tell = parse_qs(body).get("tell", [""])[0]
@@ -94,7 +96,7 @@ class TellServer:
                 self.end_headers()
                 self.wfile.write(payload)
 
-            def log_message(self, format: str, *args: object) -> None:  # noqa: A003
+            def log_message(self, format: str, *args: object) -> None:
                 return
 
         return Handler
