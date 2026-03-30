@@ -44,6 +44,8 @@
 
 仓库中的 `bin/start-ssh.sh` 也按这个思路收敛成单脚本范例：同一条 `ssh` 启动链里既允许用户输入密码，也负责后续端口转发和远端 `exec`。
 
+后续又补了启动期 handoff：launcher 如果需要交互式认证，当前终端会先直接与该前台进程交互；只有当它真正进入稳定 prompt 后，`llm-tty` 才打印 `begin` 并接管后续 agent 会话。这解决了 “SSH 密码提示还没完成就已经进入 agent 主循环” 的问题。
+
 `llm-tty` 只约定注入少量环境变量，例如：
 
 - `LLM_TTY_TELL_HOST`

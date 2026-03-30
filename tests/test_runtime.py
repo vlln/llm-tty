@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from llm_tty.pty_bridge import Frame
-from llm_tty.runtime import run_session, truncate_after_escape
+from llm_tty.runtime import create_session_runtime, run_session, truncate_after_escape
 from llm_tty.session_store import SessionStore
 from llm_tty.tell_server import TellHub
 
@@ -38,18 +38,31 @@ class FakeBridge:
         self.started = False
         self.terminated = False
         self.closed = False
+        self.handoff_calls = 0
+        self.read_calls = 0
 
     def start(self) -> None:
         self.started = True
 
     def read_frame(self, boundary_checker=None) -> Frame:  # type: ignore[no-untyped-def]
+        self.read_calls += 1
         return Frame(text="", reason="eof")
+
+    def handoff_stdio_until_boundary(self, boundary_checker=None) -> Frame:  # type: ignore[no-untyped-def]
+        self.handoff_calls += 1
+        return Frame(text="user@host:~$ ", reason="boundary", boundary="user@host:~$ ")
+
+    def set_event_writer(self, event_writer) -> None:  # type: ignore[no-untyped-def]
+        self.event_writer = event_writer
 
     def terminate(self) -> None:
         self.terminated = True
 
     def close(self) -> None:
         self.closed = True
+
+    def wait(self) -> int:
+        return 0
 
 
 class FakeLLMClient:
@@ -99,6 +112,55 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(first.closed)
         self.assertTrue(second.started)
         self.assertTrue(second.closed)
+
+    def test_launcher_startup_uses_interactive_handoff(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.TellServer", FakeTellServer),
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    launcher="./bin/start-ssh.sh",
+                    program=None,
+                    bootstrap=None,
+                    cwd=None,
+                    project_root=project_root,
+                    tell_hub=TellHub(),
+                    session_store=session_store,
+                )
+                runtime.complete_startup()
+
+        self.assertEqual(runtime.bridge.handoff_calls, 1)
+        self.assertEqual(runtime.bridge.read_calls, 0)
+        self.assertEqual(runtime.current_prompt, "user@host:~$ ")
+
+    def test_local_startup_reads_first_frame_without_handoff(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.TellServer", FakeTellServer),
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    launcher=None,
+                    program=None,
+                    bootstrap=None,
+                    cwd=None,
+                    project_root=project_root,
+                    tell_hub=TellHub(),
+                    session_store=session_store,
+                )
+                runtime.complete_startup()
+
+        self.assertEqual(runtime.bridge.handoff_calls, 0)
+        self.assertEqual(runtime.bridge.read_calls, 1)
 
 
 if __name__ == "__main__":

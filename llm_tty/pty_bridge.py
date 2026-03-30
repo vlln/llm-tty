@@ -5,6 +5,7 @@ import pty
 import re
 import select
 import signal
+import sys
 import termios
 import time
 from dataclasses import dataclass
@@ -111,6 +112,48 @@ class PTYBridge:
             if self._process_exited():
                 return Frame(text=self._normalize(buffer), reason="eof")
 
+    def handoff_stdio_until_boundary(self, boundary_checker: Callable[[str], str]) -> Frame:
+        if self.master_fd is None:
+            raise RuntimeError("pty bridge not started")
+
+        stdin_fd = sys.stdin.fileno()
+        stdout_fd = sys.stdout.fileno()
+        saved_mode = termios.tcgetattr(stdin_fd)
+        buffer = bytearray()
+
+        tty_mode = termios.tcgetattr(stdin_fd)
+        tty_mode[3] &= ~(termios.ICANON | termios.ECHO)
+        tty_mode[6][termios.VMIN] = 1
+        tty_mode[6][termios.VTIME] = 0
+        termios.tcsetattr(stdin_fd, termios.TCSADRAIN, tty_mode)
+
+        try:
+            while True:
+                readable, _, _ = select.select([stdin_fd, self.master_fd], [], [])
+                if self.master_fd in readable:
+                    try:
+                        chunk = os.read(self.master_fd, 4096)
+                    except OSError:
+                        return Frame(text=self._normalize(buffer), reason="eof")
+
+                    if not chunk:
+                        return Frame(text=self._normalize(buffer), reason="eof")
+
+                    os.write(stdout_fd, chunk)
+                    buffer.extend(chunk)
+                    text = self._normalize(buffer)
+                    boundary = boundary_checker(text)
+                    if boundary:
+                        return Frame(text=text, reason="boundary", boundary=boundary)
+
+                if stdin_fd in readable:
+                    data = os.read(stdin_fd, 64)
+                    if not data:
+                        continue
+                    os.write(self.master_fd, data)
+        finally:
+            termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
+
     def send_text(self, text: str) -> None:
         payload = (text if text.endswith("\n") else f"{text}\n").encode("utf-8")
         self._send(payload, submit=True)
@@ -143,6 +186,9 @@ class PTYBridge:
         except OSError:
             pass
         self.master_fd = None
+
+    def set_event_writer(self, event_writer: Callable[[str, dict[str, object]], None] | None) -> None:
+        self.event_writer = event_writer
 
     def _process_exited(self) -> bool:
         if self.pid is None:

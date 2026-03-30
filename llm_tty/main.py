@@ -4,7 +4,7 @@ import argparse
 import threading
 from pathlib import Path
 
-from .runtime import run_session
+from .runtime import create_session_runtime
 from .session_store import SessionStore, generate_session_id
 from .tell_server import TellHub
 from .tui import TUI
@@ -26,6 +26,23 @@ def main() -> int:
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
+    runtime = create_session_runtime(
+        launcher=args.launcher,
+        program=args.program,
+        bootstrap=args.bootstrap,
+        cwd=args.cwd,
+        project_root=project_root,
+        tell_hub=tell_hub,
+        session_store=session_store,
+    )
+    try:
+        startup_exit_code = runtime.complete_startup()
+    except BaseException:
+        runtime.close()
+        raise
+    if startup_exit_code is not None:
+        runtime.close()
+        return startup_exit_code
 
     ui = TUI(session_id=session_id, event_queue=session_store.event_queue, tell_hub=tell_hub)
     holder: dict[str, int] = {"exit_code": 1}
@@ -33,16 +50,7 @@ def main() -> int:
 
     def worker() -> None:
         try:
-            holder["exit_code"] = run_session(
-                prompt=args.prompt or "",
-                launcher=args.launcher,
-                program=args.program,
-                bootstrap=args.bootstrap,
-                cwd=args.cwd,
-                project_root=project_root,
-                tell_hub=tell_hub,
-                session_store=session_store,
-            )
+            holder["exit_code"] = runtime.run(args.prompt or "")
         except BaseException as exc:
             error_holder["error"] = exc
             session_store.append_event("runtime.error", {"text": f"fatal: {exc}"})
