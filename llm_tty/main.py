@@ -26,6 +26,7 @@ DEFAULT_ENVIRONMENT_PROMPT = (
     "如果你需要交还控制权、确认目标或等待人类回复，请使用当前环境原生提供的方式触发这条信道。"
     "具体命令、协议、阻塞语义与返回内容都由该环境自行定义，而不是由 llm-tty 核心规定。"
 )
+DEFAULT_STARTUP_TELL_COMMAND = 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=请提供当前任务或下一步目标"'
 
 
 def read_configured_tell_port() -> int:
@@ -70,7 +71,7 @@ def build_default_environment(project_root: Path, launcher_arg: str | None, tell
         prompt_text=DEFAULT_ENVIRONMENT_PROMPT,
         interactive_startup=interactive_startup,
         tell_server_host="0.0.0.0" if interactive_startup else "127.0.0.1",
-        ready_command=None,
+        ready_command=DEFAULT_STARTUP_TELL_COMMAND,
     )
 
 

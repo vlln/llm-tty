@@ -105,6 +105,8 @@ source .env
 python3 -m llm_tty.main "检查当前环境，然后告诉我你的计划。"
 ```
 
+如果不传 prompt 参数，默认 shell 环境会先自动发起一条 startup tell，请用户提供当前任务或下一步目标；这条 startup 命令由环境定义，核心只负责执行环境提供的 `ready_command`。
+
 如果希望在任意目录直接运行，可以把仓库里的脚本软链接到 `PATH`：
 
 ```bash

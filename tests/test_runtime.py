@@ -41,6 +41,7 @@ class FakeBridge:
         self.closed = False
         self.handoff_calls = 0
         self.read_calls = 0
+        self.sent_texts: list[str] = []
 
     def start(self) -> None:
         self.started = True
@@ -64,6 +65,12 @@ class FakeBridge:
 
     def wait(self) -> int:
         return 0
+
+    def send_text(self, text: str) -> None:
+        self.sent_texts.append(text)
+
+    def send_bytes(self, data: bytes) -> None:
+        pass
 
 
 class FakeLLMClient:
@@ -214,6 +221,41 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(runtime.bridge.handoff_calls, 0)
         self.assertEqual(runtime.bridge.read_calls, 1)
+
+    def test_empty_prompt_sends_ready_command_before_llm_turn(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        ready_command = 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=startup"'
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            prompt_text="prompt",
+            interactive_startup=False,
+            tell_server_host="127.0.0.1",
+            ready_command=ready_command,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub()),
+                    project_root=project_root,
+                    tell_hub=TellHub(),
+                    session_store=session_store,
+                )
+                exit_code = runtime.run("")
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(runtime.bridge.sent_texts, [ready_command])
 
 
 if __name__ == "__main__":
