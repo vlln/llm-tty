@@ -2,7 +2,7 @@
 
 `llm-tty` 把一个 LLM 直接接到真实 pty 前面。
 
-它启动一个前台交互程序，把模型回复写进该程序，把程序输出再送回模型。默认前台程序是当前 shell，也可以显式换成 `python3 -q`、`sqlite3` 或其他行式 CLI。
+它启动一个前台交互程序，把模型回复写进该程序，把程序输出再送回模型。默认执行环境是本地 shell，也可以显式换成 docker / ssh，或指定任意前台程序，例如 `python3 -q`、`sqlite3` 或其他行式 CLI。
 
 ## 核心模型
 
@@ -15,7 +15,7 @@
 
 ## 用户通信
 
-模型如果需要把控制权交还给用户，不使用宿主私有命令，而是走本地 HTTP：
+模型如果需要把控制权交还给用户，当前 shell 型环境默认走本地 HTTP：
 
 ```bash
 curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
@@ -48,16 +48,45 @@ export LLM_BASE_URL=...
 source .env
 ```
 
-启动默认 shell 会话：
+启动默认本地 shell 会话：
 
 ```bash
 python3 -m llm_tty.main "检查当前环境，然后告诉我你的计划。"
 ```
 
+如果希望在任意目录直接运行，可以把仓库里的脚本软链接到 `PATH`：
+
+```bash
+chmod +x /home/vlln/Project/llm-tty/bin/llm-tty
+ln -s /home/vlln/Project/llm-tty/bin/llm-tty ~/.local/bin/llm-tty
+```
+
+之后可以在任意目录直接执行：
+
+```bash
+llm-tty
+llm-tty "检查当前环境，然后告诉我你的计划。"
+```
+
+这个脚本不会切换当前目录，所以从哪里启动，默认 shell 就会继承哪里的工作目录。
+
 显式指定前台程序：
 
 ```bash
-python3 -m llm_tty.main --command "python3 -q" "输出 6*7，然后退出。"
+python3 -m llm_tty.main --program "python3 -q" "输出 6*7，然后退出。"
+```
+
+显式指定执行环境：
+
+```bash
+python3 -m llm_tty.main --env docker --docker-container devbox "检查当前容器环境。"
+python3 -m llm_tty.main --env ssh --ssh-host user@example.com "检查远端环境。"
+```
+
+在启动前执行一段 bootstrap：
+
+```bash
+python3 -m llm_tty.main --bootstrap "source .env" "读取环境后告诉我下一步。"
 ```
 
 ## 运行结果
@@ -79,6 +108,7 @@ TUI 只 tail `events.jsonl`。
 llm_tty/
   main.py               # CLI 入口
   runtime.py            # 会话主循环
+  environment.py        # 执行环境解析（local / docker / ssh）
   pty_bridge.py         # pty 启动、读写、切帧
   boundary_detectors.py # prompt 等强边界检测
   llm_client.py         # OpenAI-compatible client
@@ -100,7 +130,8 @@ llm_tty/
 - 强边界检测只覆盖少量高置信 prompt
 - 当前更适合 shell、Python REPL、SQLite 这类行式程序
 - 复杂全屏终端程序不保证正确显示
-- tell 依赖前台环境里可用的 HTTP 客户端，例如 `curl`
+- shell 型环境下的 tell 仍依赖前台环境里可用的 HTTP 客户端，例如 `curl`
+- `docker` / `ssh` 当前只提供启动抽象，跨环境 tell 可达性仍需环境自行保证
 
 ## 相关文档
 

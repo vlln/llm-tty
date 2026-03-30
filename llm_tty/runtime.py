@@ -4,8 +4,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector, resolve_target
+from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
 from .context import ContextManager
+from .environment import resolve_environment
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
@@ -51,24 +52,38 @@ def read_turn(
 
 def run_session(
     prompt: str,
-    command: str | None,
+    env_name: str,
+    program: str | None,
+    bootstrap: str | None,
+    cwd: str | None,
+    docker_container: str | None,
+    ssh_host: str | None,
     project_root: Path,
     tell_hub: TellHub,
     session_store: SessionStore,
 ) -> int:
-    target = resolve_target(command)
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
-    session_store.append_event("session.started", {"command": target.command})
     
     # 启动动态端口的通信服务器
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
     tell_url = f"127.0.0.1:{tell_server.port}"
-    target.env["LLM_TTY_TELL_URL"] = tell_url
+    environment = resolve_environment(
+        env_name=env_name,
+        program_text=program,
+        bootstrap_text=bootstrap,
+        docker_container=docker_container,
+        ssh_host=ssh_host,
+        cwd=cwd,
+        tell_url=tell_url,
+    )
+    session_store.append_event(
+        "session.started",
+        {"command": environment.command, "environment": environment.display_name},
+    )
     
-    # 动态注水（Runtime Injection）：将随机分配的实际端口替换进 SYSTEM.md 覆盖硬编码
     system_prompt = (project_root / "SYSTEM.md").read_text(encoding="utf-8").strip()
-    system_prompt = system_prompt.replace("127.0.0.1:9595", tell_url)
+    system_prompt = "\n\n".join([system_prompt, environment.prompt_text])
     compact_prompt = (project_root / "COMPACT.md").read_text(encoding="utf-8").strip()
     
     client = LLMClient()
@@ -78,7 +93,12 @@ def run_session(
         initial_messages=[{"role": "system", "content": system_prompt}],
     )
     
-    bridge = PTYBridge(command=target.command, env=target.env, event_writer=session_store.append_event)
+    bridge = PTYBridge(
+        command=environment.command,
+        env=environment.env,
+        cwd=environment.cwd,
+        event_writer=session_store.append_event,
+    )
     bridge.start()
     
     startup_frame = bridge.read_frame(boundary_checker=detector.detect)
@@ -90,15 +110,15 @@ def run_session(
             return finish_session(session_store, 0)
         context.append("user", f"{answer}\n{current_prompt}" if current_prompt else answer)
     else:
-        initial_tell = f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"'
-        context.append("assistant", initial_tell)
-        bridge.send_text(initial_tell)
-        turn = read_turn(bridge, detector, current_prompt, expect_prompt=True)
-        current_prompt = turn.prompt
-        if turn.output.strip():
-            context.append("user", turn.output)
-        if turn.exit_code is not None:
-            return finish_session(session_store, turn.exit_code)
+        if environment.ready_command is not None:
+            context.append("assistant", environment.ready_command)
+            bridge.send_text(environment.ready_command)
+            turn = read_turn(bridge, detector, current_prompt, expect_prompt=True)
+            current_prompt = turn.prompt
+            if turn.output.strip():
+                context.append("user", turn.output)
+            if turn.exit_code is not None:
+                return finish_session(session_store, turn.exit_code)
 
     try:
         while True:

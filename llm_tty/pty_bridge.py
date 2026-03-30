@@ -27,12 +27,14 @@ class PTYBridge:
         self,
         command: list[str],
         env: dict[str, str] | None = None,
+        cwd: str | None = None,
         event_writer: Callable[[str, dict[str, object]], None] | None = None,
         idle_timeout_ms: int = 200,
         max_frame_ms: int = 5000,
     ) -> None:
         self.command = command
         self.env = env or {}
+        self.cwd = cwd
         self.event_writer = event_writer
         self.idle_timeout_ms = idle_timeout_ms
         self.max_frame_ms = max_frame_ms
@@ -47,6 +49,8 @@ class PTYBridge:
             attrs = termios.tcgetattr(0)
             attrs[3] &= ~termios.ECHO  # 从 Slave 层面关闭本机回显，减少噪声
             termios.tcsetattr(0, termios.TCSANOW, attrs)
+            if self.cwd:
+                os.chdir(self.cwd)
             child_env = os.environ.copy()
             child_env.update(self.env)
             child_env["TERM"] = child_env.get("TERM", "xterm-256color")

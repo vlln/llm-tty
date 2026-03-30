@@ -1,7 +1,8 @@
 import unittest
 
-from llm_tty.boundary_detectors import PromptDetector, TurnResult, read_turn
+from llm_tty.boundary_detectors import PromptDetector
 from llm_tty.pty_bridge import Frame
+from llm_tty.runtime import TurnResult, read_turn
 
 
 class FakeBridge:

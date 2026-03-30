@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import os
+import shlex
+from dataclasses import dataclass
+
+
+@dataclass
+class EnvironmentSpec:
+    command: list[str]
+    env: dict[str, str]
+    cwd: str | None
+    display_name: str
+    prompt_text: str
+    ready_command: str | None = None
+
+
+def resolve_environment(
+    *,
+    env_name: str,
+    program_text: str | None,
+    bootstrap_text: str | None,
+    docker_container: str | None,
+    ssh_host: str | None,
+    cwd: str | None,
+    tell_url: str,
+) -> EnvironmentSpec:
+    normalized_program = (program_text or "").strip()
+    normalized_bootstrap = (bootstrap_text or "").strip()
+    default_shell = os.environ.get("SHELL", "/bin/bash")
+
+    if env_name == "local":
+        env = {"LLM_TTY_TELL_URL": tell_url}
+        prompt_text = (
+            "当前执行环境是本地前台程序。"
+            "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+            'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
+            "如果当前前台程序不是 shell，无法直接使用 curl 时，直接让前台程序退出。"
+        )
+        if not normalized_bootstrap and not normalized_program:
+            return EnvironmentSpec(
+                command=[default_shell, "-i"],
+                env=env,
+                cwd=cwd,
+                display_name="local",
+                prompt_text=prompt_text,
+                ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
+            )
+        script = _build_bootstrap_script(
+            program_text=normalized_program or f"{shlex.quote(default_shell)} -i",
+            bootstrap_text=normalized_bootstrap,
+            cwd=cwd,
+            exports=env,
+        )
+        return EnvironmentSpec(
+            command=[default_shell, "-lc", script],
+            env={},
+            cwd=None,
+            display_name="local",
+            prompt_text=prompt_text,
+            ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
+        )
+
+    if env_name == "docker":
+        if not docker_container:
+            raise ValueError("--docker-container is required when --env docker")
+        script = _build_bootstrap_script(
+            program_text=normalized_program or "/bin/bash -i",
+            bootstrap_text=normalized_bootstrap,
+            cwd=cwd,
+            exports={"LLM_TTY_TELL_URL": tell_url},
+        )
+        return EnvironmentSpec(
+            command=["docker", "exec", "-it", docker_container, "/bin/bash", "-lc", script],
+            env={},
+            cwd=None,
+            display_name=f"docker:{docker_container}",
+            prompt_text=(
+                "当前执行环境在 docker 容器内。"
+                "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+                'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
+                "如果容器内没有可用 HTTP 客户端，直接让前台程序退出。"
+            ),
+            ready_command=None,
+        )
+
+    if env_name == "ssh":
+        if not ssh_host:
+            raise ValueError("--ssh-host is required when --env ssh")
+        script = _build_bootstrap_script(
+            program_text=normalized_program or "/bin/bash -i",
+            bootstrap_text=normalized_bootstrap,
+            cwd=cwd,
+            exports={"LLM_TTY_TELL_URL": tell_url},
+        )
+        return EnvironmentSpec(
+            command=["ssh", "-tt", ssh_host, "/bin/bash", "-lc", script],
+            env={},
+            cwd=None,
+            display_name=f"ssh:{ssh_host}",
+            prompt_text=(
+                "当前执行环境在远端 SSH 会话中。"
+                "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+                'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
+                "如果远端环境无法访问该出口，直接让前台程序退出。"
+            ),
+            ready_command=None,
+        )
+
+    raise ValueError(f"unsupported environment: {env_name}")
+
+
+def _build_bootstrap_script(
+    *,
+    program_text: str,
+    bootstrap_text: str,
+    cwd: str | None,
+    exports: dict[str, str],
+) -> str:
+    parts: list[str] = []
+    if cwd:
+        parts.append(f"cd {shlex.quote(cwd)}")
+    for key, value in exports.items():
+        parts.append(f"export {key}={shlex.quote(value)}")
+    if bootstrap_text:
+        parts.append(bootstrap_text)
+    parts.append(f"exec {program_text}")
+    return "; ".join(parts)

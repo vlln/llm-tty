@@ -16,7 +16,12 @@ def main() -> int:
         usage="llm-tty [options] [prompt]",
         description="llm-tty - starts an interactive session by default",
     )
-    parser.add_argument("--command", help="Program to run inside the tty")
+    parser.add_argument("--env", choices=["local", "docker", "ssh"], default="local", help="Execution environment")
+    parser.add_argument("--program", help="Foreground program to run inside the selected environment")
+    parser.add_argument("--bootstrap", help="Bootstrap shell snippet to run before the foreground program starts")
+    parser.add_argument("--cwd", help="Working directory inside the selected environment")
+    parser.add_argument("--docker-container", help="Container name/id used when --env docker")
+    parser.add_argument("--ssh-host", help="SSH host used when --env ssh")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parent.parent
@@ -32,7 +37,12 @@ def main() -> int:
         try:
             holder["exit_code"] = run_session(
                 prompt=args.prompt or "",
-                command=args.command,
+                env_name=args.env,
+                program=args.program,
+                bootstrap=args.bootstrap,
+                cwd=args.cwd,
+                docker_container=args.docker_container,
+                ssh_host=args.ssh_host,
                 project_root=project_root,
                 tell_hub=tell_hub,
                 session_store=session_store,
