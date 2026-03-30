@@ -158,6 +158,20 @@ llm_tty/
 - `ssh` 当前通过 `ssh -R` 建立 tell 反向端口转发，依赖远端允许该转发方式
 - 如需密码、跳板机或自定义认证链，放进 `--ssh-launcher`，不要进入 `llm-tty` runtime
 
+如果 SSH 需要先交互式登录，再把控制权交回 `llm-tty`，可以先跑一个启动前 prepare 阶段：
+
+```bash
+python3 -m llm_tty.main \
+  --env ssh \
+  --ssh-host user@example.com \
+  --ssh-control-path /tmp/llm-tty-ssh.sock \
+  --ssh-prepare 'ssh -tt -o ControlMaster=yes -o ControlPersist=yes -o ControlPath={control_path} {host} exit' \
+  --ssh-launcher 'ssh -tt -o ControlPath={control_path} -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}' \
+  "检查远端环境。"
+```
+
+`--ssh-prepare` 会在 `llm-tty` 启动 TUI 和 runtime 之前直接接管当前终端；这段交互不进入模型上下文，也不属于 `llm-tty` 会话本身。
+
 ## 相关文档
 
 - 设计草案：[docs/technical-context/design](/home/vlln/Project/llm-tty/docs/technical-context/design)

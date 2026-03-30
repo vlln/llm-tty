@@ -89,6 +89,7 @@ class RuntimeTest(unittest.TestCase):
                     docker_tell_host="172.17.0.1",
                     ssh_host=None,
                     ssh_launcher=None,
+                    ssh_control_path=None,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,

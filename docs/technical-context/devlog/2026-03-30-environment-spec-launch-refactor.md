@@ -29,6 +29,7 @@
 - `ssh` 的远端 tell 访问已改为 `ssh -R` 反向端口转发，但仍依赖远端 sshd 配置允许
 - 非 shell 前台程序的出口语义仍主要依赖“程序退出”
 - SSH 密码/OTP/跳板机认证不进入 runtime；如需这类流程，统一放进 `ssh` 环境的自定义 launcher
+- 若需要交互式 SSH 登录，再把控制权交回 `llm-tty`，则通过 `--ssh-prepare` 在 runtime 启动前完成；该阶段不记录到会话流，也不进入模型上下文
 
 ## 后续真实 smoke 追加修复
 

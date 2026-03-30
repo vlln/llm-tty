@@ -18,6 +18,26 @@ class EnvironmentSpec:
     ready_command: str | None = None
 
 
+def format_ssh_command_template(
+    template: str,
+    *,
+    host: str,
+    remote_command: str,
+    local_tell_port: int,
+    remote_tell_port: int,
+    control_path: str | None,
+) -> list[str]:
+    return shlex.split(
+        template.format(
+            host=host,
+            remote_command=remote_command,
+            local_tell_port=local_tell_port,
+            remote_tell_port=remote_tell_port,
+            control_path=control_path or "",
+        )
+    )
+
+
 def resolve_environment(
     *,
     env_name: str,
@@ -27,6 +47,7 @@ def resolve_environment(
     docker_tell_host: str | None,
     ssh_host: str | None,
     ssh_launcher: str | None,
+    ssh_control_path: str | None,
     cwd: str | None,
     tell_port: int,
     ssh_tell_port: int | None = None,
@@ -120,23 +141,27 @@ def resolve_environment(
         remote_command = f"/bin/bash -lc {shlex.quote(script)}"
         launcher_template = (ssh_launcher or "").strip()
         if launcher_template:
-            command = shlex.split(
-                launcher_template.format(
-                    host=ssh_host,
-                    remote_command=remote_command,
-                    local_tell_port=tell_port,
-                    remote_tell_port=remote_tell_port,
-                )
+            command = format_ssh_command_template(
+                launcher_template,
+                host=ssh_host,
+                remote_command=remote_command,
+                local_tell_port=tell_port,
+                remote_tell_port=remote_tell_port,
+                control_path=ssh_control_path,
             )
         else:
             command = [
                 "ssh",
                 "-tt",
+            ]
+            if ssh_control_path:
+                command.extend(["-o", f"ControlPath={ssh_control_path}"])
+            command.extend([
                 "-R",
                 f"{remote_tell_port}:127.0.0.1:{tell_port}",
                 ssh_host,
                 remote_command,
-            ]
+            ])
         return EnvironmentSpec(
             command=command,
             env={},

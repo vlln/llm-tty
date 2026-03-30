@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from llm_tty.environment import resolve_environment
+from llm_tty.environment import format_ssh_command_template, resolve_environment
 
 
 class EnvironmentResolutionTest(unittest.TestCase):
@@ -15,6 +15,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host=None,
             ssh_host=None,
             ssh_launcher=None,
+            ssh_control_path=None,
             cwd="/tmp/demo",
             tell_port=9999,
         )
@@ -37,6 +38,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host=None,
             ssh_host=None,
             ssh_launcher=None,
+            ssh_control_path=None,
             cwd="/tmp/demo",
             tell_port=9999,
         )
@@ -59,6 +61,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host=None,
             ssh_host=None,
             ssh_launcher=None,
+            ssh_control_path=None,
             cwd=None,
             tell_port=9999,
             )
@@ -72,6 +75,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host="172.17.0.1",
             ssh_host=None,
             ssh_launcher=None,
+            ssh_control_path=None,
             cwd="/srv/app",
             tell_port=9999,
         )
@@ -90,12 +94,13 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host=None,
             ssh_host="devbox",
             ssh_launcher=None,
+            ssh_control_path="/tmp/test.sock",
             cwd="/srv/app",
             tell_port=9999,
             ssh_tell_port=19999,
         )
 
-        self.assertEqual(spec.command[:5], ["ssh", "-tt", "-R", "19999:127.0.0.1:9999", "devbox"])
+        self.assertEqual(spec.command[:7], ["ssh", "-tt", "-o", "ControlPath=/tmp/test.sock", "-R", "19999:127.0.0.1:9999", "devbox"])
         self.assertIn("/bin/bash -lc", spec.command[-1])
         self.assertIn("cd /srv/app", spec.command[-1])
         self.assertIn("export LLM_TTY_TELL_URL=127.0.0.1:19999", spec.command[-1])
@@ -111,6 +116,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_tell_host=None,
             ssh_host="user@example.com",
             ssh_launcher="sshpass -p secret ssh -tt -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}",
+            ssh_control_path="/tmp/test.sock",
             cwd=None,
             tell_port=9999,
             ssh_tell_port=19999,
@@ -120,6 +126,18 @@ class EnvironmentResolutionTest(unittest.TestCase):
         self.assertIn("user@example.com", spec.command)
         self.assertIn("19999:127.0.0.1:9999", spec.command)
         self.assertIn("/bin/bash -lc", " ".join(spec.command))
+
+    def test_format_ssh_command_template_supports_control_path(self) -> None:
+        command = format_ssh_command_template(
+            "ssh -M -S {control_path} {host}",
+            host="user@example.com",
+            remote_command="",
+            local_tell_port=0,
+            remote_tell_port=0,
+            control_path="/tmp/test.sock",
+        )
+
+        self.assertEqual(command, ["ssh", "-M", "-S", "/tmp/test.sock", "user@example.com"])
 
 
 if __name__ == "__main__":
