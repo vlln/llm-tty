@@ -8,10 +8,9 @@ if [[ -z "$container" ]]; then
 fi
 
 local_tell_port="${LLM_TTY_TELL_PORT:?LLM_TTY_TELL_PORT is required}"
-default_shell="${LLM_TTY_DEFAULT_SHELL:-/bin/bash}"
 bootstrap="${LLM_TTY_BOOTSTRAP:-}"
 cwd="${LLM_TTY_CWD:-}"
-image="${LLM_TTY_DOCKER_IMAGE:-python:3.10-slim}"
+image="python:3.10-slim"
 
 if ! docker inspect "$container" >/dev/null 2>&1; then
   docker run -d --rm --name "$container" "$image" sleep infinity >/dev/null

@@ -53,6 +53,10 @@ Docker 启动脚本也继续收敛成“容器名驱动”：
 - 容器存在但未运行时自动启动
 - 容器内 shell 改为运行时自适应 `bash` / `sh`，避免 `slim` 镜像缺少 `bash` 导致启动失败
 
+继续收敛后，本地环境也不再走代码内置分支，而是默认指向仓库内置的 `bin/start-local.sh`。这样本地、SSH、Docker 都统一成 “启动脚本定义计算环境”，`llm-tty` 代码只负责注入协议变量并启动 launcher。
+
+相应地，`LLM_TTY_SSH_HOST`、`LLM_TTY_DOCKER_IMAGE` 这类环境专用配置不再作为推荐入口；示例脚本改为直接通过脚本参数或脚本内部常量定义这些信息。
+
 `llm-tty` 只约定注入少量环境变量，例如：
 
 - `LLM_TTY_TELL_HOST`

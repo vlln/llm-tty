@@ -174,6 +174,7 @@ def create_session_runtime(
         bootstrap_text=bootstrap,
         cwd=cwd,
         tell_port=tell_server.port,
+        project_root=project_root,
     )
     if environment.tell_server_host != tell_server.host:
         tell_server.close()
