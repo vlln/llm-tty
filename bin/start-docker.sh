@@ -8,8 +8,6 @@ if [[ -z "$container" ]]; then
 fi
 
 local_tell_port="${LLM_TTY_TELL_PORT:?LLM_TTY_TELL_PORT is required}"
-bootstrap="${LLM_TTY_BOOTSTRAP:-}"
-cwd="${LLM_TTY_CWD:-}"
 image="python:3.10-slim"
 
 if ! docker inspect "$container" >/dev/null 2>&1; then
@@ -26,19 +24,7 @@ if [[ -z "$docker_tell_host" ]]; then
 fi
 
 container_script=""
-if [[ -n "$cwd" ]]; then
-  printf -v container_script '%scd %q; ' "$container_script" "$cwd"
-fi
 printf -v container_script '%sexport LLM_TTY_TELL_URL=%q; ' "$container_script" "${docker_tell_host}:${local_tell_port}"
-if [[ -n "$bootstrap" ]]; then
-  container_script+="${bootstrap}; "
-fi
-
-if [[ -n "${LLM_TTY_PROGRAM:-}" ]]; then
-  program="${LLM_TTY_PROGRAM}"
-else
-  program='if command -v bash >/dev/null 2>&1; then exec bash -i; else exec sh -i; fi'
-fi
-container_script+="exec /bin/sh -lc $(printf '%q' "$program")"
+container_script+="if command -v bash >/dev/null 2>&1; then exec bash -i; else exec sh -i; fi"
 
 exec docker exec -it "$container" /bin/sh -lc "$container_script"

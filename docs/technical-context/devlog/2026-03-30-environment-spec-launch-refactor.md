@@ -15,7 +15,7 @@
 - 删除旧的 `SessionTarget` / `resolve_target()` 路径
 - 新增 `llm_tty/environment.py`
 - 用单一 `EnvironmentSpec` 承载启动命令、环境变量、工作目录、环境提示和初始 ready 命令
-- `main.py` 新增 `--env`、`--program`、`--bootstrap`、`--cwd`、`--docker-container`、`--ssh-host`
+- `main.py` 一度新增 `--env`、`--program`、`--bootstrap`、`--cwd`、`--docker-container`、`--ssh-host`
 - `runtime.py` 改为在启动 tell server 之后解析环境
 - `SYSTEM.md` 去掉写死的 shell + curl 提示，改为由运行时注入环境说明
 
@@ -38,7 +38,7 @@
 - 交互式认证，例如 SSH 密码登录
 - 建连、挂载、端口转发、进入容器或远端机器
 - 在目标环境中设置 `LLM_TTY_TELL_URL`
-- 最终 `exec` 成正式前台程序
+- 暴露一个稳定前台 TTY
 
 `llm-tty` 不再区分 “login script” 和 “start script”，只消费这条统一启动路径。
 
@@ -57,14 +57,13 @@ Docker 启动脚本也继续收敛成“容器名驱动”：
 
 相应地，`LLM_TTY_SSH_HOST`、`LLM_TTY_DOCKER_IMAGE` 这类环境专用配置不再作为推荐入口；示例脚本改为直接通过脚本参数或脚本内部常量定义这些信息。
 
-`llm-tty` 只约定注入少量环境变量，例如：
+最终，`llm-tty` 不再感知 `program/bootstrap/cwd` 这类“前台程序启动细节”。对 `llm-tty` 而言，只存在“启动一个脚本定义的环境，并接管它暴露的前台 TTY”。
+
+因此 `llm-tty` 最终只约定注入少量协议变量：
 
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
 - `LLM_TTY_TELL_URL`
-- `LLM_TTY_PROGRAM`
-- `LLM_TTY_BOOTSTRAP`
-- `LLM_TTY_CWD`
 
 至于脚本里如何使用 SSH、Docker、Expect、ControlMaster、端口转发，都不再由 `llm-tty` 固定定义。
 

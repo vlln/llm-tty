@@ -17,9 +17,6 @@ def main() -> int:
         description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("--launcher", help="Startup command/script that creates the execution environment and execs the final foreground program.")
-    parser.add_argument("--program", help="Foreground program to run inside the selected environment")
-    parser.add_argument("--bootstrap", help="Bootstrap shell snippet to run before the foreground program starts")
-    parser.add_argument("--cwd", help="Working directory inside the selected environment")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parent.parent
@@ -28,9 +25,6 @@ def main() -> int:
     tell_hub = TellHub()
     runtime = create_session_runtime(
         launcher=args.launcher,
-        program=args.program,
-        bootstrap=args.bootstrap,
-        cwd=args.cwd,
         project_root=project_root,
         tell_hub=tell_hub,
         session_store=session_store,

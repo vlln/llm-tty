@@ -132,18 +132,12 @@ def read_turn(
 def run_session(
     prompt: str,
     launcher: str | None,
-    program: str | None,
-    bootstrap: str | None,
-    cwd: str | None,
     project_root: Path,
     tell_hub: TellHub,
     session_store: SessionStore,
 ) -> int:
     runtime = create_session_runtime(
         launcher=launcher,
-        program=program,
-        bootstrap=bootstrap,
-        cwd=cwd,
         project_root=project_root,
         tell_hub=tell_hub,
         session_store=session_store,
@@ -158,9 +152,6 @@ def run_session(
 def create_session_runtime(
     *,
     launcher: str | None,
-    program: str | None,
-    bootstrap: str | None,
-    cwd: str | None,
     project_root: Path,
     tell_hub: TellHub,
     session_store: SessionStore,
@@ -170,9 +161,6 @@ def create_session_runtime(
     tell_server.start()
     environment = resolve_environment(
         launcher_text=launcher,
-        program_text=program,
-        bootstrap_text=bootstrap,
-        cwd=cwd,
         tell_port=tell_server.port,
         project_root=project_root,
     )
@@ -199,7 +187,7 @@ def create_session_runtime(
     bridge = PTYBridge(
         command=environment.command,
         env=environment.env,
-        cwd=environment.cwd,
+        cwd=None,
         event_writer=None,
     )
     bridge.start()

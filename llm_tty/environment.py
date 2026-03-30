@@ -10,7 +10,6 @@ from pathlib import Path
 class EnvironmentSpec:
     command: list[str]
     env: dict[str, str]
-    cwd: str | None
     display_name: str
     prompt_text: str
     escape_name: str
@@ -22,16 +21,11 @@ class EnvironmentSpec:
 def resolve_environment(
     *,
     launcher_text: str | None,
-    program_text: str | None,
-    bootstrap_text: str | None,
-    cwd: str | None,
     tell_port: int,
     project_root: Path,
 ) -> EnvironmentSpec:
     default_shell = os.environ.get("SHELL", "/bin/bash")
     normalized_launcher = (launcher_text or "").strip()
-    normalized_program = (program_text or "").strip()
-    normalized_bootstrap = (bootstrap_text or "").strip()
     tell_url = f"127.0.0.1:{tell_port}"
     launcher_path = normalized_launcher or shlex.quote(str(project_root / "bin" / "start-local.sh"))
     display_name = "launcher" if normalized_launcher else "local"
@@ -41,14 +35,10 @@ def resolve_environment(
         "LLM_TTY_TELL_HOST": "127.0.0.1",
         "LLM_TTY_TELL_PORT": str(tell_port),
         "LLM_TTY_TELL_URL": tell_url,
-        "LLM_TTY_PROGRAM": normalized_program or "",
-        "LLM_TTY_BOOTSTRAP": normalized_bootstrap or "",
-        "LLM_TTY_CWD": cwd or "",
     }
     return EnvironmentSpec(
         command=[default_shell, "-lc", launcher_path],
         env=launcher_env,
-        cwd=None,
         display_name=display_name,
         prompt_text=(
             "当前执行环境由启动脚本建立。"

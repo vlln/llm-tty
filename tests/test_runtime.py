@@ -95,9 +95,6 @@ class RuntimeTest(unittest.TestCase):
                 exit_code = run_session(
                     prompt="/exit",
                     launcher="./scripts/start-remote-env.sh",
-                    program=None,
-                    bootstrap=None,
-                    cwd="/workspace",
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -125,9 +122,6 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     launcher="./bin/start-ssh.sh",
-                    program=None,
-                    bootstrap=None,
-                    cwd=None,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -150,9 +144,6 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     launcher=None,
-                    program=None,
-                    bootstrap=None,
-                    cwd=None,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,

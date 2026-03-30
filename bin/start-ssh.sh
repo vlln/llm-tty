@@ -6,10 +6,6 @@ set -euo pipefail
 # - after login, it exports LLM_TTY_TELL_URL remotely and execs the final program
 host="${1:-localhost}"
 local_tell_port="${LLM_TTY_TELL_PORT:?LLM_TTY_TELL_PORT is required}"
-default_shell="/bin/bash"
-program="${LLM_TTY_PROGRAM:-$default_shell -i}"
-bootstrap="${LLM_TTY_BOOTSTRAP:-}"
-cwd="${LLM_TTY_CWD:-}"
 
 remote_tell_port="${LLM_TTY_REMOTE_TELL_PORT:-}"
 if [[ -z "$remote_tell_port" ]]; then
@@ -26,14 +22,8 @@ PY
 fi
 
 remote_script=""
-if [[ -n "$cwd" ]]; then
-  printf -v remote_script '%scd %q; ' "$remote_script" "$cwd"
-fi
 printf -v remote_script '%sexport LLM_TTY_TELL_URL=%q; ' "$remote_script" "127.0.0.1:${remote_tell_port}"
-if [[ -n "$bootstrap" ]]; then
-  remote_script+="${bootstrap}; "
-fi
-remote_script+="exec ${program}"
+remote_script+="exec /bin/bash -i"
 
 printf -v remote_command '/bin/bash -lc %q' "$remote_script"
 
