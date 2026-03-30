@@ -12,6 +12,8 @@ class EnvironmentSpec:
     cwd: str | None
     display_name: str
     prompt_text: str
+    escape_name: str
+    escape_marker: str
     tell_server_host: str = "127.0.0.1"
     ready_command: str | None = None
 
@@ -36,10 +38,11 @@ def resolve_environment(
         tell_url = f"127.0.0.1:{tell_port}"
         env = {"LLM_TTY_TELL_URL": tell_url}
         prompt_text = (
-            "当前执行环境是本地前台程序。"
-            "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+            "当前执行环境是本地 shell。"
+            "该环境唯一的出口方式是 tell。"
+            "如需交还控制权，必须使用环境变量 LLM_TTY_TELL_URL，例如："
             'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
-            "如果当前前台程序不是 shell，无法直接使用 curl 时，直接让前台程序退出。"
+            "输出 tell 后，本轮自主执行立即结束，等待用户决定是继续还是退出。"
         )
         if not normalized_bootstrap and not normalized_program:
             return EnvironmentSpec(
@@ -48,6 +51,8 @@ def resolve_environment(
                 cwd=cwd,
                 display_name="local",
                 prompt_text=prompt_text,
+                escape_name="tell",
+                escape_marker="tell=",
                 tell_server_host="127.0.0.1",
                 ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
             )
@@ -63,6 +68,8 @@ def resolve_environment(
             cwd=None,
             display_name="local",
             prompt_text=prompt_text,
+            escape_name="tell",
+            escape_marker="tell=",
             tell_server_host="127.0.0.1",
             ready_command=f'curl -X POST {tell_url} -d "tell=已就绪，请下达任务。"',
         )
@@ -86,11 +93,14 @@ def resolve_environment(
             cwd=None,
             display_name=f"docker:{docker_container}",
             prompt_text=(
-                "当前执行环境在 docker 容器内。"
-                "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+                "当前执行环境在 docker 容器 shell 中。"
+                "该环境唯一的出口方式是 tell。"
+                "如需交还控制权，必须使用环境变量 LLM_TTY_TELL_URL，例如："
                 'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
-                "如果容器内没有可用 HTTP 客户端，直接让前台程序退出。"
+                "输出 tell 后，本轮自主执行立即结束，等待用户决定是继续还是退出。"
             ),
+            escape_name="tell",
+            escape_marker="tell=",
             tell_server_host="0.0.0.0",
             ready_command=None,
         )
@@ -120,11 +130,14 @@ def resolve_environment(
             cwd=None,
             display_name=f"ssh:{ssh_host}",
             prompt_text=(
-                "当前执行环境在远端 SSH 会话中。"
-                "如需交还控制权，请优先使用环境变量 LLM_TTY_TELL_URL，例如："
+                "当前执行环境在远端 SSH shell 中。"
+                "该环境唯一的出口方式是 tell。"
+                "如需交还控制权，必须使用环境变量 LLM_TTY_TELL_URL，例如："
                 'curl -X POST ${LLM_TTY_TELL_URL} -d "tell=问题/结论"。'
-                "如果远端环境无法访问该出口，直接让前台程序退出。"
+                "输出 tell 后，本轮自主执行立即结束，等待用户决定是继续还是退出。"
             ),
+            escape_name="tell",
+            escape_marker="tell=",
             tell_server_host="127.0.0.1",
             ready_command=None,
         )

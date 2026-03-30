@@ -136,7 +136,7 @@ def run_session(
                 session_store.append_event("runtime.error", {"text": str(exc)})
                 return finish_session(session_store, 1, error=str(exc))
 
-            effective_reply, tell_wait = truncate_after_tell(reply)
+            effective_reply, escape_wait = truncate_after_escape(reply, environment.escape_marker)
             context.append("assistant", effective_reply)
             control = control_bytes(effective_reply)
             
@@ -145,7 +145,7 @@ def run_session(
                 wait_for_prompt = True
             else:
                 bridge.send_text(effective_reply)
-                wait_for_prompt = tell_wait
+                wait_for_prompt = escape_wait
                 
             turn = read_turn(bridge, detector, current_prompt, expect_prompt=wait_for_prompt)
             current_prompt = turn.prompt
@@ -194,21 +194,21 @@ def control_bytes(reply: str) -> bytes | None:
     return None
 
 
-def truncate_after_tell(reply: str) -> tuple[str, bool]:
+def truncate_after_escape(reply: str, escape_marker: str) -> tuple[str, bool]:
     lines = reply.splitlines()
     if not lines:
         return reply, False
     kept: list[str] = []
     for line in lines:
         kept.append(line)
-        if is_tell_line(line):
+        if is_escape_line(line, escape_marker):
             return "\n".join(kept), True
     return reply, False
 
 
-def is_tell_line(line: str) -> bool:
+def is_escape_line(line: str, escape_marker: str) -> bool:
     stripped = line.strip()
-    return bool(stripped) and ("LLM_TTY_TELL_URL" in stripped or "tell=" in stripped)
+    return bool(stripped) and ("LLM_TTY_TELL_URL" in stripped or escape_marker in stripped)
 
 
 def _find_free_port() -> int:

@@ -15,7 +15,7 @@
 
 ## 用户通信
 
-模型如果需要把控制权交还给用户，当前 shell 型环境默认走本地 HTTP：
+内建 shell 环境只有一种出口方式：`tell`。也就是说，模型一旦发起 tell，本轮自主执行立即结束，转入等待用户决定是继续还是退出。当前 shell 型环境通过本地 HTTP 实现 tell：
 
 ```bash
 curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
@@ -136,7 +136,7 @@ llm_tty/
 - 强边界检测只覆盖少量高置信 prompt
 - 当前更适合 shell、Python REPL、SQLite 这类行式程序
 - 复杂全屏终端程序不保证正确显示
-- shell 型环境下的 tell 仍依赖前台环境里可用的 HTTP 客户端，例如 `curl`
+- 内建 `local/docker/ssh` 都把 `tell` 作为唯一出口；当前实现依赖前台环境里可用的 HTTP 客户端，例如 `curl`
 - `docker` 当前默认通过 `host.docker.internal` 回连 tell；若环境不支持，需要显式传 `--docker-tell-host`
 - `ssh` 当前通过 `ssh -R` 建立 tell 反向端口转发，依赖远端允许该转发方式
 

@@ -21,6 +21,8 @@ class EnvironmentResolutionTest(unittest.TestCase):
         self.assertEqual(spec.command, [default_shell, "-i"])
         self.assertEqual(spec.env["LLM_TTY_TELL_URL"], "127.0.0.1:9999")
         self.assertEqual(spec.cwd, "/tmp/demo")
+        self.assertEqual(spec.escape_name, "tell")
+        self.assertEqual(spec.escape_marker, "tell=")
         self.assertEqual(spec.tell_server_host, "127.0.0.1")
         self.assertIn("curl -X POST 127.0.0.1:9999", spec.ready_command)
 
@@ -71,6 +73,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
         )
 
         self.assertEqual(spec.command[:5], ["docker", "exec", "-it", "devbox", "/bin/bash"])
+        self.assertEqual(spec.escape_name, "tell")
         self.assertEqual(spec.tell_server_host, "0.0.0.0")
         self.assertIn("export LLM_TTY_TELL_URL=172.17.0.1:9999", spec.command[-1])
 

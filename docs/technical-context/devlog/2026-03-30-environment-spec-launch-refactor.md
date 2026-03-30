@@ -47,8 +47,9 @@
 
 基于真实 smoke 现象，进一步收敛 tell 语义：
 
+- 内建 `local/docker/ssh` 环境统一规定：唯一出口方式就是 tell
 - 一旦 assistant 输出中出现 tell 行，runtime 会截断该行后的所有后续命令
-- 这意味着 tell 成为一个硬性的 escape 点，后续动作必须等用户回复之后再进入下一轮
+- 这意味着 tell 成为当前环境的硬性 escape 点，后续动作必须等用户回复之后再进入下一轮
 - TUI 在 tell 输入态按 `Ctrl+C` 时，会先释放当前 tell 等待，再把整次会话视为用户退出
 
 这样可以避免 `tell` 与 `exit`、`tell` 与其他命令被塞进同一轮 assistant 输出后发生时序串扰。
