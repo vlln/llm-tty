@@ -49,16 +49,7 @@ def read_configured_tell_url() -> str:
     return value
 
 
-def build_default_environment(project_root: Path, launcher_arg: str | None, tell_port: int) -> EnvironmentSpec:
-    launcher = (launcher_arg or "").strip()
-    if launcher:
-        display_name = "launcher"
-        interactive_startup = True
-    else:
-        launcher = shlex.quote(str(project_root / "bin" / "start-local.sh"))
-        display_name = "local"
-        interactive_startup = False
-
+def _base_environment(*, launcher: str, display_name: str, interactive_startup: bool, tell_port: int) -> EnvironmentSpec:
     default_shell = os.environ.get("SHELL", "/bin/bash")
     return EnvironmentSpec(
         command=[default_shell, "-lc", launcher],
@@ -71,7 +62,27 @@ def build_default_environment(project_root: Path, launcher_arg: str | None, tell
         prompt_text=DEFAULT_ENVIRONMENT_PROMPT,
         interactive_startup=interactive_startup,
         tell_server_host="0.0.0.0" if interactive_startup else "127.0.0.1",
-        ready_command=DEFAULT_STARTUP_TELL_COMMAND,
+        ready_command=None,
+    )
+
+
+def build_local_shell_environment(project_root: Path, tell_port: int) -> EnvironmentSpec:
+    environment = _base_environment(
+        launcher=shlex.quote(str(project_root / "bin" / "start-local.sh")),
+        display_name="local",
+        interactive_startup=False,
+        tell_port=tell_port,
+    )
+    environment.ready_command = DEFAULT_STARTUP_TELL_COMMAND
+    return environment
+
+
+def build_launcher_environment(launcher_arg: str, tell_port: int) -> EnvironmentSpec:
+    return _base_environment(
+        launcher=launcher_arg.strip(),
+        display_name="launcher",
+        interactive_startup=True,
+        tell_port=tell_port,
     )
 
 
@@ -100,7 +111,10 @@ def main() -> int:
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
     tell_port = read_configured_tell_port()
-    environment = build_default_environment(project_root, args.launcher, tell_port=tell_port)
+    if args.launcher:
+        environment = build_launcher_environment(args.launcher, tell_port)
+    else:
+        environment = build_local_shell_environment(project_root, tell_port)
     tell_server = prepare_tell_server(environment, tell_hub, tell_port)
     
     runtime = create_session_runtime(

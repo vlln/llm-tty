@@ -78,6 +78,14 @@ class FakeLLMClient:
         return ""
 
 
+class FakeLLMReplyClient:
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
+        return self.reply
+
+
 class RuntimeTest(unittest.TestCase):
     def test_create_session_runtime_rebinds_tell_server_for_launcher_environment(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
@@ -138,7 +146,7 @@ class RuntimeTest(unittest.TestCase):
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
-                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+                patch("llm_tty.runtime.LLMClient", lambda: FakeLLMReplyClient("pwd")),
             ):
                 runtime = create_session_runtime(
                     environment=environment,
@@ -173,7 +181,7 @@ class RuntimeTest(unittest.TestCase):
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
-                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+                patch("llm_tty.runtime.LLMClient", lambda: FakeLLMReplyClient("pwd")),
             ):
                 runtime = create_session_runtime(
                     environment=environment,
@@ -256,6 +264,41 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(runtime.bridge.sent_texts, [ready_command])
+
+    def test_empty_prompt_does_not_send_ready_command_for_custom_launcher(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./custom-launcher"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://example.test/tell",
+            },
+            display_name="launcher",
+            prompt_text="prompt",
+            interactive_startup=True,
+            tell_server_host="0.0.0.0",
+            ready_command=None,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
+                    project_root=project_root,
+                    tell_hub=TellHub(),
+                    session_store=session_store,
+                )
+                exit_code = runtime.run("")
+
+        self.assertIsNone(environment.ready_command)
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(runtime.bridge.sent_texts, [])
 
 
 if __name__ == "__main__":
