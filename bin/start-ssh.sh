@@ -22,7 +22,7 @@ PY
 fi
 
 remote_script=""
-printf -v remote_script '%sexport LLM_TTY_TELL_URL=%q; ' "$remote_script" "127.0.0.1:${remote_tell_port}"
+printf -v remote_script '%sexport LLM_TTY_TELL_URL=%q; ' "$remote_script" "http://127.0.0.1:${remote_tell_port}"
 remote_script+="exec /bin/bash -i"
 
 printf -v remote_command '/bin/bash -lc %q' "$remote_script"

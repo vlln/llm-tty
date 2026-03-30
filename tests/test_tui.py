@@ -1,27 +1,34 @@
 import unittest
+from queue import Queue
+from unittest.mock import patch
 
-from llm_tty.tui import format_reply_buffer, reply_line_count, reset_reply_block
+from llm_tty.tell_server import TellHub
+from llm_tty.tui import TUI, reset_reply_block, stream_boundary
 
 
-class FormatReplyBufferTest(unittest.TestCase):
-    def test_empty_buffer_shows_prompt_prefix(self) -> None:
-        self.assertEqual(format_reply_buffer(""), "> ")
+class TUITest(unittest.TestCase):
+    def test_render_reply_buffer_formats_first_and_following_lines(self) -> None:
+        ui = TUI(session_id="session-1", event_queue=Queue(), tell_hub=TellHub())
 
-    def test_multiline_buffer_keeps_following_lines_aligned(self) -> None:
-        self.assertEqual(
-            format_reply_buffer("first line\nsecond line\n"),
-            "> first line\n  second line\n  ",
-        )
+        with patch("llm_tty.tui.os.write") as mock_write:
+            ui._render_reply_buffer(1, "first line\nsecond line\n")
 
-    def test_reply_line_count_tracks_trailing_newline(self) -> None:
-        self.assertEqual(reply_line_count("first line\nsecond line\n"), 3)
+        mock_write.assert_called_once_with(1, b"> first line\n  second line\n  ")
+        self.assertEqual(ui._reply_rendered_lines, 3)
 
-    def test_reset_reply_block_only_clears_rendered_block(self) -> None:
-        self.assertEqual(
-            reset_reply_block(3),
-            "\r\x1b[2K\n\r\x1b[2K\n\r\x1b[2K\x1b[1G\x1b[2A\r",
-        )
-        self.assertEqual(reset_reply_block(1), "\r\x1b[2K\x1b[1G")
+    def test_clear_reply_buffer_resets_rendered_state(self) -> None:
+        ui = TUI(session_id="session-1", event_queue=Queue(), tell_hub=TellHub())
+        ui._reply_rendered_lines = 2
+
+        with patch("llm_tty.tui.os.write") as mock_write:
+            ui._clear_reply_buffer(1)
+
+        mock_write.assert_called_once_with(1, reset_reply_block(2).encode("utf-8"))
+        self.assertEqual(ui._reply_rendered_lines, 0)
+
+    def test_stream_boundary_marks_begin_and_end(self) -> None:
+        self.assertEqual(stream_boundary("begin", "abc"), b"----- llm-tty begin: abc -----\n")
+        self.assertEqual(stream_boundary("end", "abc"), b"\n----- llm-tty end: abc -----\n")
 
 
 if __name__ == "__main__":

@@ -17,7 +17,14 @@
 
 ## 用户通信
 
-内建 shell 环境只有一种出口方式：`tell`。也就是说，模型一旦发起 tell，本轮自主执行立即结束，转入等待用户决定是继续还是退出。当前 shell 型环境通过本地 HTTP 实现 tell：
+`llm-tty` 核心只保证一条稳定的带外信道，由 tell server 提供宿主侧的监听能力。它只向 launcher 注入中性的信道坐标：
+
+- `LLM_TTY_TELL_HOST`
+- `LLM_TTY_TELL_PORT`
+
+至于目标环境里如何触发这条信道，属于 launcher 和环境自己的协议职责，不属于 `llm-tty` 核心。
+
+仓库内置的 shell launcher 只是其中一种具体实现。它们会在目标 shell 里额外准备一个 HTTP 便捷变量 `LLM_TTY_TELL_URL`，于是 shell 可以这样交还控制权：
 
 ```bash
 curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
@@ -82,16 +89,15 @@ python3 -m llm_tty.main \
 
 `llm-tty` 的主要扩展点就是 launcher 脚本，而不是在代码里继续新增内置环境类型。
 
-`llm-tty` 只向启动脚本注入最小协议环境变量：
+`llm-tty` 只向启动脚本注入最小信道环境变量：
 
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
-- `LLM_TTY_TELL_URL`
 
 脚本职责只有两件事：
 
 1. 自己定义和建立完整计算环境
-2. 在目标环境中准备好 `LLM_TTY_TELL_URL`，然后暴露一个稳定前台 TTY
+2. 在目标环境中把这条带外信道接成该环境原生的协议，然后暴露一个稳定前台 TTY
 
 如果环境启动本身需要交互，例如 SSH 密码登录，也应当放进同一个启动脚本里处理：
 
@@ -109,7 +115,7 @@ python3 -m llm_tty.main \
 1. 检查容器是否存在
 2. 不存在则用 `python:3.10-slim` 创建
 3. 已存在但未运行则自动启动
-4. 进入容器并准备 `LLM_TTY_TELL_URL`
+4. 进入容器并准备 shell 可直接使用的 `LLM_TTY_TELL_URL`
 
 例如：
 
@@ -166,7 +172,7 @@ llm_tty/
 - 复杂全屏终端程序不保证正确显示
 - 所有环境都通过 launcher 脚本提供；本地、远端、容器都不再走代码内置特判
 - 对 `llm-tty` 而言，不再区分“前台程序”类型；它只接管启动脚本最终暴露出来的那个前台 TTY
-- `tell` 仍是当前 shell 型环境的唯一出口；启动脚本必须在目标环境里准备同一出口
+- `tell` 仍是当前仓库内置 shell launcher 的唯一出口；其他环境可以自行定义如何使用这条带外信道
 - 远端、容器、认证、挂载、端口转发全部由启动脚本负责；`llm-tty` 不再内置固定的 ssh/docker/local 启动参数
 
 ## 相关文档

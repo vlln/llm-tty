@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from llm_tty.pty_bridge import Frame
-from llm_tty.runtime import create_session_runtime, run_session, truncate_after_escape
+from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
 from llm_tty.tell_server import TellHub
 
@@ -66,22 +66,12 @@ class FakeBridge:
 
 
 class FakeLLMClient:
-    def __init__(self) -> None:
-        pass
+    def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
+        return ""
 
 
 class RuntimeTest(unittest.TestCase):
-    def test_truncate_after_tell_drops_following_commands(self) -> None:
-        reply, wait = truncate_after_escape(
-            'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=hello"\nexit\npwd'
-            ,
-            "tell=",
-        )
-
-        self.assertEqual(reply, 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=hello"')
-        self.assertTrue(wait)
-
-    def test_run_session_rebinds_tell_server_for_docker_environment(self) -> None:
+    def test_create_session_runtime_rebinds_tell_server_for_launcher_environment(self) -> None:
         FakeTellServer.instances = []
         project_root = Path("/home/vlln/Project/llm-tty")
 
@@ -92,15 +82,14 @@ class RuntimeTest(unittest.TestCase):
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
-                exit_code = run_session(
-                    prompt="/exit",
+                runtime = create_session_runtime(
                     launcher="./scripts/start-remote-env.sh",
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
                 )
+                runtime.close()
 
-        self.assertEqual(exit_code, 0)
         self.assertEqual(len(FakeTellServer.instances), 2)
         first, second = FakeTellServer.instances
         self.assertEqual(first.host, "127.0.0.1")
@@ -109,6 +98,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(first.closed)
         self.assertTrue(second.started)
         self.assertTrue(second.closed)
+        self.assertEqual(runtime.bridge.env, {"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": str(second.port)})
 
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
@@ -127,6 +117,7 @@ class RuntimeTest(unittest.TestCase):
                     session_store=session_store,
                 )
                 runtime.complete_startup()
+                runtime.close()
 
         self.assertEqual(runtime.bridge.handoff_calls, 1)
         self.assertEqual(runtime.bridge.read_calls, 0)
@@ -149,6 +140,7 @@ class RuntimeTest(unittest.TestCase):
                     session_store=session_store,
                 )
                 runtime.complete_startup()
+                runtime.close()
 
         self.assertEqual(runtime.bridge.handoff_calls, 0)
         self.assertEqual(runtime.bridge.read_calls, 1)

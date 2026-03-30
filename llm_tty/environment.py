@@ -24,7 +24,6 @@ def resolve_environment(
 ) -> EnvironmentSpec:
     default_shell = os.environ.get("SHELL", "/bin/bash")
     normalized_launcher = (launcher_text or "").strip()
-    tell_url = f"http://127.0.0.1:{tell_port}"
     launcher_path = normalized_launcher or shlex.quote(str(project_root / "bin" / "start-local.sh"))
     display_name = "launcher" if normalized_launcher else "local"
     tell_server_host = "0.0.0.0" if normalized_launcher else "127.0.0.1"
@@ -32,18 +31,17 @@ def resolve_environment(
     launcher_env = {
         "LLM_TTY_TELL_HOST": "127.0.0.1",
         "LLM_TTY_TELL_PORT": str(tell_port),
-        "LLM_TTY_TELL_URL": tell_url,
     }
-    
+
     return EnvironmentSpec(
         command=[default_shell, "-lc", launcher_path],
         env=launcher_env,
         display_name=display_name,
         prompt_text=(
-            "当前执行环境由启动脚本建立。该环境提供了带外信道供你交还控制权或确认目标。\n"
-            "如果你需要停顿并等待人类回复，请使用该环境提供的原生手段（如 shell 中的 curl 命令），"
-            "向 LLM_TTY_TELL_URL 发起包含 tell=... 参数的 POST 请求。\n"
-            "请求发起后，环境会原生阻塞挂起，系统会将请求转发给人类，并将人类的回复作为响应体原样返回给你。"
+            "当前执行环境由启动脚本建立。llm-tty 核心只提供一条稳定的带外信道坐标："
+            "LLM_TTY_TELL_HOST 与 LLM_TTY_TELL_PORT。\n"
+            "如果你需要交还控制权、确认目标或等待人类回复，请使用当前环境原生提供的方式触发这条信道。"
+            "具体命令、协议、阻塞语义与返回内容都由该环境自行定义，而不是由 llm-tty 核心规定。"
         ),
         tell_server_host=tell_server_host,
         ready_command=None,
