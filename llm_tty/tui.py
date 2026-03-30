@@ -98,6 +98,9 @@ class TUI:
                 data = os.read(stdin_fd, 64)
                 for byte in data:
                     if byte == 0x03:
+                        self._clear_reply_buffer(stdout_fd)
+                        self._tell_hub.submit_reply(self._request, "")
+                        self._request = None
                         raise KeyboardInterrupt
                     if byte == 0x0D:
                         self._clear_reply_buffer(stdout_fd)

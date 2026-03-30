@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from llm_tty.pty_bridge import Frame
-from llm_tty.runtime import run_session
+from llm_tty.runtime import run_session, truncate_after_tell
 from llm_tty.session_store import SessionStore
 from llm_tty.tell_server import TellHub
 
@@ -58,6 +58,14 @@ class FakeLLMClient:
 
 
 class RuntimeTest(unittest.TestCase):
+    def test_truncate_after_tell_drops_following_commands(self) -> None:
+        reply, wait = truncate_after_tell(
+            'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=hello"\nexit\npwd'
+        )
+
+        self.assertEqual(reply, 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=hello"')
+        self.assertTrue(wait)
+
     def test_run_session_rebinds_tell_server_for_docker_environment(self) -> None:
         FakeTellServer.instances = []
         project_root = Path("/home/vlln/Project/llm-tty")

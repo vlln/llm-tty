@@ -135,16 +135,17 @@ def run_session(
             except RuntimeError as exc:
                 session_store.append_event("runtime.error", {"text": str(exc)})
                 return finish_session(session_store, 1, error=str(exc))
-                
-            context.append("assistant", reply)
-            control = control_bytes(reply)
+
+            effective_reply, tell_wait = truncate_after_tell(reply)
+            context.append("assistant", effective_reply)
+            control = control_bytes(effective_reply)
             
             if control is not None:
                 bridge.send_bytes(control)
                 wait_for_prompt = True
             else:
-                bridge.send_text(reply)
-                wait_for_prompt = False
+                bridge.send_text(effective_reply)
+                wait_for_prompt = tell_wait
                 
             turn = read_turn(bridge, detector, current_prompt, expect_prompt=wait_for_prompt)
             current_prompt = turn.prompt
@@ -191,6 +192,23 @@ def control_bytes(reply: str) -> bytes | None:
     if normalized in {"CTRLZ", "^Z"}:
         return b"\x1a"
     return None
+
+
+def truncate_after_tell(reply: str) -> tuple[str, bool]:
+    lines = reply.splitlines()
+    if not lines:
+        return reply, False
+    kept: list[str] = []
+    for line in lines:
+        kept.append(line)
+        if is_tell_line(line):
+            return "\n".join(kept), True
+    return reply, False
+
+
+def is_tell_line(line: str) -> bool:
+    stripped = line.strip()
+    return bool(stripped) and ("LLM_TTY_TELL_URL" in stripped or "tell=" in stripped)
 
 
 def _find_free_port() -> int:

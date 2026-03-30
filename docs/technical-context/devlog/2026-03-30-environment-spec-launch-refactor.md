@@ -42,3 +42,13 @@
 - `ssh localhost` 已验证远端成功拿到 `LLM_TTY_TELL_URL` 并把 tell 打回 TUI
 - docker 容器已验证通过容器可达宿主地址把 tell 打回 TUI
 - 两条链路在 tell 之后的收尾仍然不稳定，当前更像 runtime 循环层问题，而不是环境可达性问题
+
+## tell 语义收敛
+
+基于真实 smoke 现象，进一步收敛 tell 语义：
+
+- 一旦 assistant 输出中出现 tell 行，runtime 会截断该行后的所有后续命令
+- 这意味着 tell 成为一个硬性的 escape 点，后续动作必须等用户回复之后再进入下一轮
+- TUI 在 tell 输入态按 `Ctrl+C` 时，会先释放当前 tell 等待，再把整次会话视为用户退出
+
+这样可以避免 `tell` 与 `exit`、`tell` 与其他命令被塞进同一轮 assistant 输出后发生时序串扰。
