@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +29,26 @@ def main() -> int:
     args = parser.parse_args()
     
     project_root = Path(__file__).resolve().parent.parent
+    launcher = (args.launcher or "").strip()
+    if launcher:
+        display_name = "launcher"
+        interactive_startup = True
+    else:
+        launcher = shlex.quote(str(project_root / "bin" / "start-local.sh"))
+        display_name = "local"
+        interactive_startup = False
+
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
     
     runtime = create_session_runtime(
-        launcher=args.launcher, project_root=project_root, tell_hub=tell_hub, session_store=session_store
+        launcher=launcher,
+        display_name=display_name,
+        interactive_startup=interactive_startup,
+        project_root=project_root,
+        tell_hub=tell_hub,
+        session_store=session_store,
     )
     
     try:

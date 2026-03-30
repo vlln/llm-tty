@@ -34,7 +34,7 @@ class SessionRuntime:
     current_prompt: str = ""
 
     def complete_startup(self) -> int | None:
-        if self.environment.display_name == "launcher":
+        if self.environment.interactive_startup:
             frame = self.bridge.handoff_stdio_until_boundary(self.detector.detect)
         else:
             frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
@@ -141,7 +141,9 @@ class SessionRuntime:
 
 def create_session_runtime(
     *,
-    launcher: str | None,
+    launcher: str,
+    display_name: str,
+    interactive_startup: bool,
     project_root: Path,
     tell_hub: TellHub,
     session_store: SessionStore,
@@ -150,7 +152,12 @@ def create_session_runtime(
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
     
-    environment = resolve_environment(launcher_text=launcher, tell_port=tell_server.port, project_root=project_root)
+    environment = resolve_environment(
+        launcher_text=launcher,
+        display_name=display_name,
+        interactive_startup=interactive_startup,
+        tell_port=tell_server.port,
+    )
     if environment.tell_server_host != tell_server.host:
         tell_server.close()
         tell_server = TellServer(hub=tell_hub, port=tell_server.port, host=environment.tell_server_host)

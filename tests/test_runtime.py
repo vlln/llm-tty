@@ -84,6 +84,8 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     launcher="./scripts/start-remote-env.sh",
+                    display_name="launcher",
+                    interactive_startup=True,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -112,6 +114,8 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     launcher="./bin/start-ssh.sh",
+                    display_name="launcher",
+                    interactive_startup=True,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -122,6 +126,30 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(runtime.bridge.handoff_calls, 1)
         self.assertEqual(runtime.bridge.read_calls, 0)
         self.assertEqual(runtime.current_prompt, "user@host:~$ ")
+
+    def test_interactive_startup_does_not_depend_on_display_name(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.TellServer", FakeTellServer),
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    launcher="./bin/start-ssh.sh",
+                    display_name="custom-env",
+                    interactive_startup=True,
+                    project_root=project_root,
+                    tell_hub=TellHub(),
+                    session_store=session_store,
+                )
+                runtime.complete_startup()
+                runtime.close()
+
+        self.assertEqual(runtime.bridge.handoff_calls, 1)
+        self.assertEqual(runtime.bridge.read_calls, 0)
 
     def test_local_startup_reads_first_frame_without_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
@@ -134,7 +162,9 @@ class RuntimeTest(unittest.TestCase):
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
                 runtime = create_session_runtime(
-                    launcher=None,
+                    launcher=str(project_root / "bin" / "start-local.sh"),
+                    display_name="local",
+                    interactive_startup=False,
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
