@@ -59,6 +59,8 @@ Docker 启动脚本也继续收敛成“容器名驱动”：
 
 最终，`llm-tty` 不再感知 `program/bootstrap/cwd` 这类“前台程序启动细节”。对 `llm-tty` 而言，只存在“启动一个脚本定义的环境，并接管它暴露的前台 TTY”。
 
+这里的 `local/ssh/docker` 也只是仓库内置的几个 launcher 示例，不再代表固定的环境类型体系。真正的扩展点是 launcher 脚本本身；用户可以自行创建任何新 launcher，而不需要让 `llm-tty` 核心继续认识更多环境类型。
+
 因此 `llm-tty` 最终只约定注入少量协议变量：
 
 - `LLM_TTY_TELL_HOST`

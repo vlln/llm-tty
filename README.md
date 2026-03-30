@@ -4,6 +4,8 @@
 
 它启动一个由脚本定义的交互环境，把模型回复写进该环境当前暴露的前台 TTY，再把输出送回模型。所有执行环境都通过启动脚本建立；本地只是默认使用仓库内置的 `bin/start-local.sh`。
 
+仓库内置的 `start-local.sh`、`start-ssh.sh`、`start-docker.sh` 只是示例 launcher，不是 `llm-tty` 的固定环境类型。你可以直接复制、改写或新建任意 launcher，用于 REPL、游戏、tmux、kubectl exec、串口、远端自定义网关等场景。
+
 ## 核心模型
 
 - `PTYBridge` 负责启动前台程序、读写 pty、按静默窗口切帧
@@ -78,6 +80,8 @@ python3 -m llm_tty.main \
   "检查远端环境。"
 ```
 
+`llm-tty` 的主要扩展点就是 launcher 脚本，而不是在代码里继续新增内置环境类型。
+
 `llm-tty` 只向启动脚本注入最小协议环境变量：
 
 - `LLM_TTY_TELL_HOST`
@@ -100,7 +104,7 @@ python3 -m llm_tty.main \
 脚本里的 `ssh` 会直接在当前终端里处理 host key 确认和密码输入，然后继续建立远端会话；`llm-tty` 只消费这条统一的启动路径。
 交互式启动输出会先直接显示在终端里；只有当启动脚本真正进入稳定前台 TTY 后，`llm-tty` 才打印 `begin` 并接管后续 agent 循环。
 
-Docker 也可以只传容器名。仓库内置的 [start-docker.sh](./bin/start-docker.sh) 会自动：
+例如，仓库内置的 [start-docker.sh](./bin/start-docker.sh) 支持只传容器名，并会自动：
 
 1. 检查容器是否存在
 2. 不存在则用 `python:3.10-slim` 创建
