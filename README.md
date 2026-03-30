@@ -117,6 +117,29 @@ python3 -m llm_tty.main \
 脚本里的 `ssh` 会直接在当前终端里处理 host key 确认和密码输入，然后继续建立远端会话并 `exec` 成正式前台程序；`llm-tty` 只消费这条统一的启动路径。
 交互式启动输出会先直接显示在终端里；只有当启动脚本真正进入稳定前台程序后，`llm-tty` 才打印 `begin` 并接管后续 agent 循环。
 
+Docker 也可以只传容器名。仓库内置的 [start-docker.sh](./bin/start-docker.sh) 会自动：
+
+1. 检查容器是否存在
+2. 不存在则用 `python:3.10-slim` 创建
+3. 已存在但未运行则自动启动
+4. 进入容器并准备 `LLM_TTY_TELL_URL`
+
+例如：
+
+```bash
+source .env
+
+python3 -m llm_tty.main \
+  --launcher './bin/start-docker.sh llm-tty-smoke' \
+  "python3 --version"
+```
+
+如果要覆盖默认镜像，可以先设置：
+
+```bash
+export LLM_TTY_DOCKER_IMAGE='python:3.12-slim'
+```
+
 ## 运行结果
 
 每次会话都会写到 `session/<session_id>/`：
