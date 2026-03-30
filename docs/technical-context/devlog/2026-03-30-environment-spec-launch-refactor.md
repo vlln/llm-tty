@@ -42,6 +42,8 @@
 
 `llm-tty` 不再区分 “login script” 和 “start script”，只消费这条统一启动路径。
 
+仓库中的 `bin/start-ssh.sh` 也按这个思路收敛成单脚本范例：同一条 `ssh` 启动链里既允许用户输入密码，也负责后续端口转发和远端 `exec`。
+
 `llm-tty` 只约定注入少量环境变量，例如：
 
 - `LLM_TTY_TELL_HOST`

@@ -108,12 +108,13 @@ python3 -m llm_tty.main \
 如果环境启动本身需要交互，例如 SSH 密码登录，也应当放进同一个启动脚本里处理：
 
 ```bash
+LLM_TTY_SSH_HOST='user@mbp-b003.mgi' \
 python3 -m llm_tty.main \
-  --launcher './scripts/start-mbp-b003.sh' \
+  --launcher './bin/start-ssh.sh' \
   "检查远端环境。"
 ```
 
-也就是说，启动脚本可以先交互认证，再继续建立环境，最后 `exec` 成正式前台程序；`llm-tty` 只消费这条统一的启动路径。
+脚本里的 `ssh` 会直接在当前终端里处理 host key 确认和密码输入，然后继续建立远端会话并 `exec` 成正式前台程序；`llm-tty` 只消费这条统一的启动路径。
 
 ## 运行结果
 

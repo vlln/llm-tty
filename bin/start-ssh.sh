@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Single-script SSH launcher:
+# - interactive password / host-key confirmation happens inside this ssh process
+# - after login, it exports LLM_TTY_TELL_URL remotely and execs the final program
 host="${LLM_TTY_SSH_HOST:-localhost}"
 local_tell_port="${LLM_TTY_TELL_PORT:?LLM_TTY_TELL_PORT is required}"
 default_shell="${LLM_TTY_DEFAULT_SHELL:-/bin/bash}"
