@@ -24,7 +24,7 @@ def main() -> int:
         description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
-    parser.add_argument("prompt", nargs="?", help="Your prompt")
+    parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
     args = parser.parse_args()
     
     project_root = Path(__file__).resolve().parent.parent
@@ -49,7 +49,7 @@ def main() -> int:
 
     def worker() -> None:
         try:
-            result.exit_code = runtime.run(args.prompt or "")
+            result.exit_code = runtime.run(args.prompt)
         except BaseException as exc:
             result.error = exc
             session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})

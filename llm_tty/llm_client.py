@@ -4,13 +4,10 @@ import json
 import os
 from urllib import error, request
 
-
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
-
 
 class LLMError(RuntimeError):
     pass
-
 
 class LLMClient:
     def __init__(
@@ -31,32 +28,21 @@ class LLMClient:
             raise LLMError("LLM_MODEL is required")
 
     def complete(self, messages: list[dict[str, str]]) -> str:
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0,
-        }
-        data = json.dumps(payload).encode("utf-8")
         req = request.Request(
             f"{self.base_url}/chat/completions",
-            data=data,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
+            data=json.dumps({"model": self.model, "messages": messages, "temperature": 0}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
             method="POST",
         )
 
         try:
             with request.urlopen(req, timeout=self.timeout) as response:
                 body = json.loads(response.read().decode("utf-8"))
+            return body["choices"][0]["message"]["content"].strip()
         except error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             raise LLMError(f"chat completion failed: {exc.code} {detail}") from exc
         except error.URLError as exc:
             raise LLMError(f"chat completion failed: {exc.reason}") from exc
-
-        try:
-            return body["choices"][0]["message"]["content"].strip()
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMError(f"unexpected response payload: {body!r}") from exc
+            raise LLMError("unexpected response payload") from exc

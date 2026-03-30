@@ -31,8 +31,7 @@ class TUI:
         self._running = False
 
     def _run_stream_loop(self) -> None:
-        stdin_fd = sys.stdin.fileno()
-        stdout_fd = sys.stdout.fileno()
+        stdin_fd, stdout_fd = sys.stdin.fileno(), sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
 
         os.write(stdout_fd, stream_boundary("begin", self.session_id))
@@ -49,12 +48,9 @@ class TUI:
                     tty.setraw(stdin_fd)
                     continue
                 
-                readable, _, _ = select.select([stdin_fd], [], [], 0.05)
-                if not readable:
-                    continue
-                data = os.read(stdin_fd, 64)
-                if b"\x03" in data:
-                    raise KeyboardInterrupt
+                if select.select([stdin_fd], [], [], 0.05)[0]:
+                    if b"\x03" in os.read(stdin_fd, 64):
+                        raise KeyboardInterrupt
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
             os.write(stdout_fd, stream_boundary("end", self.session_id))
@@ -62,63 +58,61 @@ class TUI:
     def _poll_events(self, stdout_fd: int) -> None:
         while True:
             try:
-                event = self.event_queue.get_nowait()
-                self._apply_event(stdout_fd, event)
+                self._apply_event(stdout_fd, self.event_queue.get_nowait())
             except Empty:
                 break
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
-        event_type = str(event.get("type", ""))
-        data = event.get("data", {})
+        event_type, data = str(event.get("type", "")), event.get("data", {})
         if not isinstance(data, dict):
             return
+            
         if event_type == "session.ended":
             self._running = False
-            return
-        if event_type in {"tty.input", "tty.output"}:
-            text = str(data.get("raw_text") or "")
-            if not text:
-                return
-            if event_type == "tty.input":
-                text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
-            os.write(stdout_fd, text.encode("utf-8"))
+        elif event_type in {"tty.input", "tty.output"}:
+            if text := str(data.get("raw_text") or ""):
+                if event_type == "tty.input":
+                    text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
+                os.write(stdout_fd, text.encode("utf-8"))
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
-        if self._request is None:
+        if not self._request:
             return
+            
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
         self._reply_rendered_lines = 0
         self._render_reply_buffer(stdout_fd, buffer)
+        
         try:
             while self._running:
-                readable, _, _ = select.select([stdin_fd], [], [], 0.05)
-                if not readable:
+                if not select.select([stdin_fd], [], [], 0.05)[0]:
                     continue
-                data = os.read(stdin_fd, 64)
-                for byte in data:
-                    if byte == 0x03:
+                    
+                for byte in os.read(stdin_fd, 64):
+                    if byte == 0x03:  # Ctrl+C
                         self._clear_reply_buffer(stdout_fd)
                         self._tell_hub.submit_reply(self._request, "")
                         self._request = None
                         raise KeyboardInterrupt
-                    if byte == 0x0D:
+                    elif byte == 0x0D:  # Enter
                         self._clear_reply_buffer(stdout_fd)
                         self._tell_hub.submit_reply(self._request, buffer)
                         self._request = None
                         return
-                    if byte == 0x0A:
+                    elif byte == 0x0A:  # LF
                         buffer += "\n"
-                        self._render_reply_buffer(stdout_fd, buffer)
-                    elif byte in {0x08, 0x7F}:
-                        if buffer:
-                            buffer = buffer[:-1]
-                            self._render_reply_buffer(stdout_fd, buffer)
-                    elif byte >= 0x20:
-                        chunk = decoder.decode(bytes([byte]), final=False)
-                        if chunk:
+                    elif byte in {0x08, 0x7F}:  # Backspace
+                        buffer = buffer[:-1]
+                    elif byte >= 0x20:  # Printable
+                        if chunk := decoder.decode(bytes([byte]), final=False):
                             buffer += chunk
-                            self._render_reply_buffer(stdout_fd, buffer)
+                        else:
+                            continue
+                    else:
+                        continue
+                        
+                    self._render_reply_buffer(stdout_fd, buffer)
         finally:
             decoder.decode(b"", final=True)
 

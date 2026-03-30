@@ -59,8 +59,7 @@ class SessionRuntime:
         self.tell_server.close()
 
     def _run_loop(self, prompt: str) -> int:
-        answer = prompt.strip()
-        if answer == "/exit":
+        if (answer := prompt.strip()) == "/exit":
             return self._finish(0)
 
         if answer:
@@ -75,13 +74,11 @@ class SessionRuntime:
             reply = self._get_llm_reply()
             self.context.append("assistant", reply)
             
-            # 不截断，不解析，将 LLM 输出全量、原汁原味地打入 PTY
             if control := self._control_bytes(reply):
                 self.bridge.send_bytes(control)
             else:
                 self.bridge.send_text(reply)
 
-            # 目标环境收到命令后执行，如果触碰了 Tell，环境自己就会挂起阻塞
             if (exit_code := self._process_turn(expect_prompt=True)) is not None:
                 return exit_code
 
@@ -96,28 +93,25 @@ class SessionRuntime:
         chunks: list[str] = []
         while True:
             frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
-            prompt = frame.boundary or self.detector.detect(frame.text)
-            self.current_prompt = prompt or self.current_prompt
+            self.current_prompt = frame.boundary or self.detector.detect(frame.text) or self.current_prompt
             
             if frame.text:
                 chunks.append(frame.text)
                 if frame.reason == "boundary":
                     break
-                    
             if frame.reason == "eof":
                 break
-                
             if frame.reason == "idle":
-                # 核心同步逻辑：如果带外信道处于阻塞状态，说明目标环境正在停顿等待人类
-                # 我们继续轮询，不要误以为执行结束去打扰 LLM
                 if self.tell_hub.is_busy():
                     continue
                 if not expect_prompt or any(p.strip() for p in chunks):
                     break
                 
-        output = "\n".join(part for part in chunks if part.strip())
-        exit_code = self.bridge.wait() if frame.reason == "eof" else None
-        return TurnResult(output=output, prompt=self.current_prompt, exit_code=exit_code)
+        return TurnResult(
+            output="\n".join(part for part in chunks if part.strip()),
+            prompt=self.current_prompt,
+            exit_code=self.bridge.wait() if frame.reason == "eof" else None
+        )
 
     def _get_llm_reply(self) -> str:
         self.context.compact_if_needed()

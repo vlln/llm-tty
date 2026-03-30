@@ -75,8 +75,7 @@ class PTYBridge:
             readable, _, _ = select.select([self.master_fd], [], [], max(0.0, timeout))
 
             if readable:
-                chunk = self._read_master_chunk()
-                if not chunk:
+                if not (chunk := self._read_master_chunk()):
                     return Frame(text=self._normalize(buffer), reason="eof")
 
                 if is_first_chunk and self._pending_submit_echo:
@@ -84,9 +83,8 @@ class PTYBridge:
                     chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
                 is_first_chunk = False
 
-                if chunk:
-                    self._record_event("tty.output", chunk)
-                    buffer.extend(chunk)
+                self._record_event("tty.output", chunk)
+                buffer.extend(chunk)
 
                 text = self._normalize(buffer)
                 if boundary_checker and (boundary := boundary_checker(text)):
@@ -113,8 +111,7 @@ class PTYBridge:
             while True:
                 readable, _, _ = select.select([stdin_fd, self.master_fd], [], [])
                 if self.master_fd in readable:
-                    chunk = self._read_master_chunk()
-                    if not chunk:
+                    if not (chunk := self._read_master_chunk()):
                         return Frame(text=self._normalize(buffer), reason="eof")
 
                     os.write(stdout_fd, chunk)

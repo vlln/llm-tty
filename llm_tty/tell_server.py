@@ -23,7 +23,7 @@ class TellHub:
 
     def request_reply(self, message: str) -> str:
         request = TellRequest(message=message, done=Event())
-        self._busy = True  # 标记当前带外信道正在阻塞等待人类
+        self._busy = True
         self._requests.put(request)
         request.done.wait()
         return request.response
@@ -36,7 +36,7 @@ class TellHub:
 
     def submit_reply(self, request: TellRequest, reply: str) -> None:
         request.response = reply
-        self._busy = False  # 人类回复完毕，释放阻塞
+        self._busy = False
         request.done.set()
 
     def is_busy(self) -> bool:
@@ -83,8 +83,7 @@ class TellServer:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length).decode("utf-8", errors="replace")
-                tell = parse_qs(body).get("tell", [""])[0]
-                if not tell:
+                if not (tell := parse_qs(body).get("tell", [""])[0]):
                     self.send_error(HTTPStatus.BAD_REQUEST, "missing tell")
                     return
 
@@ -97,6 +96,6 @@ class TellServer:
                 self.wfile.write(payload)
 
             def log_message(self, format: str, *args: object) -> None:
-                return
+                pass
 
         return Handler
