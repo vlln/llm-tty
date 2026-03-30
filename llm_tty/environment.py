@@ -26,6 +26,7 @@ def resolve_environment(
     ssh_host: str | None,
     cwd: str | None,
     tell_port: int,
+    ssh_tell_port: int | None = None,
 ) -> EnvironmentSpec:
     normalized_program = (program_text or "").strip()
     normalized_bootstrap = (bootstrap_text or "").strip()
@@ -97,23 +98,23 @@ def resolve_environment(
     if env_name == "ssh":
         if not ssh_host:
             raise ValueError("--ssh-host is required when --env ssh")
-        tell_url = f"127.0.0.1:{tell_port}"
+        remote_tell_port = ssh_tell_port or tell_port
+        tell_url = f"127.0.0.1:{remote_tell_port}"
         script = _build_bootstrap_script(
             program_text=normalized_program or "/bin/bash -i",
             bootstrap_text=normalized_bootstrap,
             cwd=cwd,
             exports={"LLM_TTY_TELL_URL": tell_url},
         )
+        remote_command = f"/bin/bash -lc {shlex.quote(script)}"
         return EnvironmentSpec(
             command=[
                 "ssh",
                 "-tt",
                 "-R",
-                f"{tell_port}:127.0.0.1:{tell_port}",
+                f"{remote_tell_port}:127.0.0.1:{tell_port}",
                 ssh_host,
-                "/bin/bash",
-                "-lc",
-                script,
+                remote_command,
             ],
             env={},
             cwd=None,

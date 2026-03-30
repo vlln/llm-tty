@@ -84,11 +84,13 @@ class EnvironmentResolutionTest(unittest.TestCase):
             ssh_host="devbox",
             cwd="/srv/app",
             tell_port=9999,
+            ssh_tell_port=19999,
         )
 
-        self.assertEqual(spec.command[:6], ["ssh", "-tt", "-R", "9999:127.0.0.1:9999", "devbox", "/bin/bash"])
+        self.assertEqual(spec.command[:5], ["ssh", "-tt", "-R", "19999:127.0.0.1:9999", "devbox"])
+        self.assertIn("/bin/bash -lc", spec.command[-1])
         self.assertIn("cd /srv/app", spec.command[-1])
-        self.assertIn("export LLM_TTY_TELL_URL=127.0.0.1:9999", spec.command[-1])
+        self.assertIn("export LLM_TTY_TELL_URL=127.0.0.1:19999", spec.command[-1])
         self.assertIn("echo ready", spec.command[-1])
         self.assertIn("exec python3 -q", spec.command[-1])
 

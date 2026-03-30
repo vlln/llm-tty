@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import socket
 
 from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
 from .context import ContextManager
@@ -68,6 +69,7 @@ def run_session(
     # 先启动本地 tell 服务，再据此解析执行环境中的可达地址
     tell_server = TellServer(hub=tell_hub)
     tell_server.start()
+    ssh_tell_port = _find_free_port() if env_name == "ssh" else None
     environment = resolve_environment(
         env_name=env_name,
         program_text=program,
@@ -77,6 +79,7 @@ def run_session(
         ssh_host=ssh_host,
         cwd=cwd,
         tell_port=tell_server.port,
+        ssh_tell_port=ssh_tell_port,
     )
     if environment.tell_server_host != tell_server.host:
         tell_server.close()
@@ -104,28 +107,28 @@ def run_session(
         cwd=environment.cwd,
         event_writer=session_store.append_event,
     )
-    bridge.start()
-    
-    startup_frame = bridge.read_frame(boundary_checker=detector.detect)
-    current_prompt = startup_frame.boundary or detector.detect(startup_frame.text)
-    
-    answer = prompt.strip()
-    if answer:
-        if answer == "/exit":
-            return finish_session(session_store, 0)
-        context.append("user", f"{answer}\n{current_prompt}" if current_prompt else answer)
-    else:
-        if environment.ready_command is not None:
-            context.append("assistant", environment.ready_command)
-            bridge.send_text(environment.ready_command)
-            turn = read_turn(bridge, detector, current_prompt, expect_prompt=True)
-            current_prompt = turn.prompt
-            if turn.output.strip():
-                context.append("user", turn.output)
-            if turn.exit_code is not None:
-                return finish_session(session_store, turn.exit_code)
-
     try:
+        bridge.start()
+
+        startup_frame = bridge.read_frame(boundary_checker=detector.detect)
+        current_prompt = startup_frame.boundary or detector.detect(startup_frame.text)
+
+        answer = prompt.strip()
+        if answer:
+            if answer == "/exit":
+                return finish_session(session_store, 0)
+            context.append("user", f"{answer}\n{current_prompt}" if current_prompt else answer)
+        else:
+            if environment.ready_command is not None:
+                context.append("assistant", environment.ready_command)
+                bridge.send_text(environment.ready_command)
+                turn = read_turn(bridge, detector, current_prompt, expect_prompt=True)
+                current_prompt = turn.prompt
+                if turn.output.strip():
+                    context.append("user", turn.output)
+                if turn.exit_code is not None:
+                    return finish_session(session_store, turn.exit_code)
+
         while True:
             try:
                 reply = complete(client, context)
@@ -188,3 +191,9 @@ def control_bytes(reply: str) -> bytes | None:
     if normalized in {"CTRLZ", "^Z"}:
         return b"\x1a"
     return None
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])

@@ -28,3 +28,17 @@
 - `docker` 默认使用 `host.docker.internal`，如果容器环境不支持，仍需显式传入容器可达宿主地址
 - `ssh` 的远端 tell 访问已改为 `ssh -R` 反向端口转发，但仍依赖远端 sshd 配置允许
 - 非 shell 前台程序的出口语义仍主要依赖“程序退出”
+
+## 后续真实 smoke 追加修复
+
+在真实 `ssh localhost` 与 docker 容器 smoke 中，又补了两处运行时问题：
+
+- `ssh` 远端命令不能以多个 argv 片段传给 `ssh`，否则远端 `bash -lc` 只会拿到第一段命令，导致 `export` 被错误执行成“打印全部环境变量”
+- `ssh -R` 不能默认复用本地 tell server 的监听端口；在 `ssh localhost` 这类场景会直接与本地 tell server 端口冲突，因此改为单独分配远端 tell 端口
+- `run_session()` 的 `/exit` 早退路径此前绕过了 `finally`，会导致 tell server/pty 资源不清理；已将 `try/finally` 提到更外层
+
+真实 smoke 结果：
+
+- `ssh localhost` 已验证远端成功拿到 `LLM_TTY_TELL_URL` 并把 tell 打回 TUI
+- docker 容器已验证通过容器可达宿主地址把 tell 打回 TUI
+- 两条链路在 tell 之后的收尾仍然不稳定，当前更像 runtime 循环层问题，而不是环境可达性问题
