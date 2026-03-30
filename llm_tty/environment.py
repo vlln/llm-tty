@@ -26,6 +26,7 @@ def resolve_environment(
     docker_container: str | None,
     docker_tell_host: str | None,
     ssh_host: str | None,
+    ssh_launcher: str | None,
     cwd: str | None,
     tell_port: int,
     ssh_tell_port: int | None = None,
@@ -117,15 +118,27 @@ def resolve_environment(
             exports={"LLM_TTY_TELL_URL": tell_url},
         )
         remote_command = f"/bin/bash -lc {shlex.quote(script)}"
-        return EnvironmentSpec(
-            command=[
+        launcher_template = (ssh_launcher or "").strip()
+        if launcher_template:
+            command = shlex.split(
+                launcher_template.format(
+                    host=ssh_host,
+                    remote_command=remote_command,
+                    local_tell_port=tell_port,
+                    remote_tell_port=remote_tell_port,
+                )
+            )
+        else:
+            command = [
                 "ssh",
                 "-tt",
                 "-R",
                 f"{remote_tell_port}:127.0.0.1:{tell_port}",
                 ssh_host,
                 remote_command,
-            ],
+            ]
+        return EnvironmentSpec(
+            command=command,
             env={},
             cwd=None,
             display_name=f"ssh:{ssh_host}",

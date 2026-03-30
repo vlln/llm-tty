@@ -23,6 +23,7 @@ def main() -> int:
     parser.add_argument("--docker-container", help="Container name/id used when --env docker")
     parser.add_argument("--docker-tell-host", help="Host name/IP reachable from docker container back to llm-tty tell server")
     parser.add_argument("--ssh-host", help="SSH host used when --env ssh")
+    parser.add_argument("--ssh-launcher", help="Custom SSH launcher command template. Available placeholders: {host} {remote_command} {local_tell_port} {remote_tell_port}")
     parser.add_argument("prompt", nargs="?", help="Your prompt")
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parent.parent
@@ -45,6 +46,7 @@ def main() -> int:
                 docker_container=args.docker_container,
                 docker_tell_host=args.docker_tell_host,
                 ssh_host=args.ssh_host,
+                ssh_launcher=args.ssh_launcher,
                 project_root=project_root,
                 tell_hub=tell_hub,
                 session_store=session_store,

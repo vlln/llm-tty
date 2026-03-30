@@ -95,6 +95,23 @@ python3 -m llm_tty.main --bootstrap "source .env" "读取环境后告诉我下�
 python3 -m llm_tty.main --env docker --docker-container devbox --docker-tell-host 172.17.0.1 "检查容器环境。"
 ```
 
+如果远端 SSH 需要自定义认证或启动链，可以把完整启动命令留在 `ssh` 环境内部：
+
+```bash
+python3 -m llm_tty.main \
+  --env ssh \
+  --ssh-host user@example.com \
+  --ssh-launcher 'sshpass -p secret ssh -tt -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}' \
+  "检查远端环境。"
+```
+
+可用占位符：
+
+- `{host}`
+- `{remote_command}`
+- `{local_tell_port}`
+- `{remote_tell_port}`
+
 ## 运行结果
 
 每次会话都会写到 `session/<session_id>/`：
@@ -139,6 +156,7 @@ llm_tty/
 - 内建 `local/docker/ssh` 都把 `tell` 作为唯一出口；当前实现依赖前台环境里可用的 HTTP 客户端，例如 `curl`
 - `docker` 当前默认通过 `host.docker.internal` 回连 tell；若环境不支持，需要显式传 `--docker-tell-host`
 - `ssh` 当前通过 `ssh -R` 建立 tell 反向端口转发，依赖远端允许该转发方式
+- 如需密码、跳板机或自定义认证链，放进 `--ssh-launcher`，不要进入 `llm-tty` runtime
 
 ## 相关文档
 

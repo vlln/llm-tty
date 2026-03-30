@@ -14,6 +14,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_container=None,
             docker_tell_host=None,
             ssh_host=None,
+            ssh_launcher=None,
             cwd="/tmp/demo",
             tell_port=9999,
         )
@@ -35,6 +36,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_container=None,
             docker_tell_host=None,
             ssh_host=None,
+            ssh_launcher=None,
             cwd="/tmp/demo",
             tell_port=9999,
         )
@@ -56,6 +58,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_container=None,
             docker_tell_host=None,
             ssh_host=None,
+            ssh_launcher=None,
             cwd=None,
             tell_port=9999,
             )
@@ -68,6 +71,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_container="devbox",
             docker_tell_host="172.17.0.1",
             ssh_host=None,
+            ssh_launcher=None,
             cwd="/srv/app",
             tell_port=9999,
         )
@@ -85,6 +89,7 @@ class EnvironmentResolutionTest(unittest.TestCase):
             docker_container=None,
             docker_tell_host=None,
             ssh_host="devbox",
+            ssh_launcher=None,
             cwd="/srv/app",
             tell_port=9999,
             ssh_tell_port=19999,
@@ -96,6 +101,25 @@ class EnvironmentResolutionTest(unittest.TestCase):
         self.assertIn("export LLM_TTY_TELL_URL=127.0.0.1:19999", spec.command[-1])
         self.assertIn("echo ready", spec.command[-1])
         self.assertIn("exec python3 -q", spec.command[-1])
+
+    def test_ssh_launcher_allows_custom_auth_wrapper(self) -> None:
+        spec = resolve_environment(
+            env_name="ssh",
+            program_text=None,
+            bootstrap_text=None,
+            docker_container=None,
+            docker_tell_host=None,
+            ssh_host="user@example.com",
+            ssh_launcher="sshpass -p secret ssh -tt -R {remote_tell_port}:127.0.0.1:{local_tell_port} {host} {remote_command}",
+            cwd=None,
+            tell_port=9999,
+            ssh_tell_port=19999,
+        )
+
+        self.assertEqual(spec.command[:3], ["sshpass", "-p", "secret"])
+        self.assertIn("user@example.com", spec.command)
+        self.assertIn("19999:127.0.0.1:9999", spec.command)
+        self.assertIn("/bin/bash -lc", " ".join(spec.command))
 
 
 if __name__ == "__main__":
