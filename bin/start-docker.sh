@@ -7,7 +7,7 @@ if [[ -z "$container" ]]; then
   exit 1
 fi
 
-local_tell_port="${LLM_TTY_TELL_PORT:?LLM_TTY_TELL_PORT is required}"
+tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
 image="python:3.10-slim"
 
 if ! docker inspect "$container" >/dev/null 2>&1; then
@@ -16,15 +16,8 @@ elif [[ "$(docker inspect -f '{{.State.Running}}' "$container")" != "true" ]]; t
   docker start "$container" >/dev/null
 fi
 
-docker_tell_host="${LLM_TTY_DOCKER_TELL_HOST:-}"
-if [[ -z "$docker_tell_host" ]]; then
-  docker_tell_host="$(
-    docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
-  )"
-fi
-
 container_script=""
-printf -v container_script '%sexport LLM_TTY_TELL_URL=%q; ' "$container_script" "http://${docker_tell_host}:${local_tell_port}"
+printf -v container_script '%sexport LLM_TTY_TELL_URL=%q; ' "$container_script" "$tell_url"
 container_script+="if command -v bash >/dev/null 2>&1; then exec bash -i; else exec sh -i; fi"
 
 exec docker exec -it "$container" /bin/sh -lc "$container_script"

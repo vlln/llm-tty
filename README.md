@@ -48,16 +48,23 @@
 
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
+- `LLM_TTY_TELL_URL`
 
 至于目标环境里如何接入这条信道，属于 launcher 和环境自己的职责，不属于 `llm-tty` 核心。
 
-仓库内置的 shell launcher 只是其中一种具体实现。它们会在目标 shell 里额外准备一个 HTTP 便捷变量 `LLM_TTY_TELL_URL`，于是 shell 可以直接这样交还控制权：
+其中 `LLM_TTY_TELL_URL` 不再由代码内部拼接，而是由外部显式配置。仓库内置的 shell launcher 只是直接透传这个变量，于是 shell 可以这样交还控制权：
 
 ```bash
 curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
 ```
 
-运行时会启动一个本地 tell endpoint。`curl` 的响应正文就是用户输入。
+运行时会在 `LLM_TTY_TELL_PORT` 指定的端口启动 tell endpoint；`LLM_TTY_TELL_URL` 则由你自己决定应该暴露成什么地址。`curl` 的响应正文就是用户输入。
+
+如果你希望远端环境直接与人类对话，那么应当由你自己完成这条 URL 的部署与可达性设计，例如：
+
+- 选择在哪个网卡或反向代理上开放
+- 选择是否通过 SSH 隧道、Nginx、Caddy、Cloudflare Tunnel 等方式转发
+- 决定远端环境最终看到的是本机地址、局域网地址还是公网地址
 
 如果某个环境既不能直接 `curl`，也不能原生说 `tell` 协议，那么应当由该环境的启动层或兼容转发层负责把环境内部事件映射到 tell 信道。例如：
 
@@ -128,6 +135,7 @@ python3 -m llm_tty.main \
 
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
+- `LLM_TTY_TELL_URL`
 
 脚本职责只有两件事：
 

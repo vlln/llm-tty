@@ -76,7 +76,11 @@ class RuntimeTest(unittest.TestCase):
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./scripts/start-remote-env.sh"],
-            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://example.test/tell",
+            },
             display_name="launcher",
             prompt_text="prompt",
             interactive_startup=True,
@@ -99,13 +103,24 @@ class RuntimeTest(unittest.TestCase):
                 runtime.close()
 
         self.assertEqual(runtime.environment, environment)
-        self.assertEqual(runtime.bridge.env, {"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"})
+        self.assertEqual(
+            runtime.bridge.env,
+            {
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://example.test/tell",
+            },
+        )
 
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./bin/start-ssh.sh"],
-            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://example.test/tell",
+            },
             display_name="launcher",
             prompt_text="prompt",
             interactive_startup=True,
@@ -136,7 +151,11 @@ class RuntimeTest(unittest.TestCase):
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./bin/start-ssh.sh"],
-            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://example.test/tell",
+            },
             display_name="custom-env",
             prompt_text="prompt",
             interactive_startup=True,
@@ -166,7 +185,11 @@ class RuntimeTest(unittest.TestCase):
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
-            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
             display_name="local",
             prompt_text="prompt",
             interactive_startup=False,

@@ -41,6 +41,13 @@ def read_configured_tell_port() -> int:
     return port
 
 
+def read_configured_tell_url() -> str:
+    value = os.environ.get("LLM_TTY_TELL_URL", "").strip()
+    if not value:
+        raise RuntimeError("LLM_TTY_TELL_URL is required")
+    return value
+
+
 def build_default_environment(project_root: Path, launcher_arg: str | None, tell_port: int) -> EnvironmentSpec:
     launcher = (launcher_arg or "").strip()
     if launcher:
@@ -57,6 +64,7 @@ def build_default_environment(project_root: Path, launcher_arg: str | None, tell
         env={
             "LLM_TTY_TELL_HOST": "127.0.0.1",
             "LLM_TTY_TELL_PORT": str(tell_port),
+            "LLM_TTY_TELL_URL": read_configured_tell_url(),
         },
         display_name=display_name,
         prompt_text=DEFAULT_ENVIRONMENT_PROMPT,
