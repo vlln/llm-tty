@@ -6,6 +6,29 @@
 
 仓库内置的 `start-local.sh`、`start-ssh.sh`、`start-docker.sh` 只是示例 launcher，不是 `llm-tty` 的固定环境类型。你可以直接复制、改写或新建任意 launcher，用于 REPL、游戏、tmux、kubectl exec、串口、远端自定义网关等场景。
 
+## 设计立场
+
+这个项目是在 AI agent 的语境下设计的，但它刻意把 `agent` 与 `environment` 分开。
+
+- `agent` 是决策者，不包含环境本身
+- `environment` 负责状态演化、执行反馈、权限边界与通信介质
+- 用户不是 agent 脑内的幽灵，而是环境中的一个实体
+- 因此 agent 与用户通信也必须先经过环境，再由环境转发给用户
+
+这意味着我们不把 shell、browser、数据库、human feedback 或 tool router 算作 agent 本体。它们都属于环境，或者属于环境中的某个实体。
+
+这里借用了 RL 里 agent / environment 的思维框架，但目标不是训练一个 RL agent，也不强调“可学习性”本身。重点只是用这套边界来重新整理传统 AI agent 的设计。
+
+### Tool 的定义
+
+这个项目不把 `tool` 当成一个混合了“环境接口、动作语义、权限控制”的模糊概念。
+
+- tool 应该只是环境中的另一个可交互对象
+- 权限约束首先应该落在环境能力上，而不是落在 tool 名称上
+- 如果需要严格能力边界，应当定义专用环境，再在该环境中设计 JSON 执行器或 DSL
+
+即使这样的环境最终看起来和常见的 function calling / tools 很像，它的语义也不同：不是 agent 天生“拥有一组内建工具”，而是 agent 处在一个受限环境里，只能通过该环境允许的协议行动。
+
 ## 核心模型
 
 - `PTYBridge` 负责启动前台程序、读写 pty、按静默窗口切帧
