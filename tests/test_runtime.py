@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from llm_tty.environment import EnvironmentSpec
 from llm_tty.pty_bridge import Frame
 from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
@@ -72,50 +73,54 @@ class FakeLLMClient:
 
 class RuntimeTest(unittest.TestCase):
     def test_create_session_runtime_rebinds_tell_server_for_launcher_environment(self) -> None:
-        FakeTellServer.instances = []
         project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./scripts/start-remote-env.sh"],
+            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            display_name="launcher",
+            prompt_text="prompt",
+            interactive_startup=True,
+            tell_server_host="0.0.0.0",
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
-                patch("llm_tty.runtime.TellServer", FakeTellServer),
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
                 runtime = create_session_runtime(
-                    launcher="./scripts/start-remote-env.sh",
-                    display_name="launcher",
-                    interactive_startup=True,
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
                 )
                 runtime.close()
 
-        self.assertEqual(len(FakeTellServer.instances), 2)
-        first, second = FakeTellServer.instances
-        self.assertEqual(first.host, "127.0.0.1")
-        self.assertEqual(second.host, "0.0.0.0")
-        self.assertEqual(first.port, second.port)
-        self.assertTrue(first.closed)
-        self.assertTrue(second.started)
-        self.assertTrue(second.closed)
-        self.assertEqual(runtime.bridge.env, {"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": str(second.port)})
+        self.assertEqual(runtime.environment, environment)
+        self.assertEqual(runtime.bridge.env, {"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"})
 
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-ssh.sh"],
+            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            display_name="launcher",
+            prompt_text="prompt",
+            interactive_startup=True,
+            tell_server_host="0.0.0.0",
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
-                patch("llm_tty.runtime.TellServer", FakeTellServer),
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
                 runtime = create_session_runtime(
-                    launcher="./bin/start-ssh.sh",
-                    display_name="launcher",
-                    interactive_startup=True,
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -129,18 +134,24 @@ class RuntimeTest(unittest.TestCase):
 
     def test_interactive_startup_does_not_depend_on_display_name(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-ssh.sh"],
+            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            display_name="custom-env",
+            prompt_text="prompt",
+            interactive_startup=True,
+            tell_server_host="0.0.0.0",
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
-                patch("llm_tty.runtime.TellServer", FakeTellServer),
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
                 runtime = create_session_runtime(
-                    launcher="./bin/start-ssh.sh",
-                    display_name="custom-env",
-                    interactive_startup=True,
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,
@@ -153,18 +164,24 @@ class RuntimeTest(unittest.TestCase):
 
     def test_local_startup_reads_first_frame_without_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
+            env={"LLM_TTY_TELL_HOST": "127.0.0.1", "LLM_TTY_TELL_PORT": "43123"},
+            display_name="local",
+            prompt_text="prompt",
+            interactive_startup=False,
+            tell_server_host="127.0.0.1",
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             session_store = SessionStore(Path(tmpdir), "runtime-test")
             with (
-                patch("llm_tty.runtime.TellServer", FakeTellServer),
                 patch("llm_tty.runtime.PTYBridge", FakeBridge),
                 patch("llm_tty.runtime.LLMClient", FakeLLMClient),
             ):
                 runtime = create_session_runtime(
-                    launcher=str(project_root / "bin" / "start-local.sh"),
-                    display_name="local",
-                    interactive_startup=False,
+                    environment=environment,
+                    tell_server=FakeTellServer(TellHub()),
                     project_root=project_root,
                     tell_hub=TellHub(),
                     session_store=session_store,

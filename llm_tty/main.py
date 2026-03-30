@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from .environment import EnvironmentSpec
 from .runtime import create_session_runtime
 from .session_store import SessionStore, generate_session_id
-from .tell_server import TellHub
+from .tell_server import TellHub, TellServer
 from .tui import TUI
 
 
@@ -16,6 +18,62 @@ from .tui import TUI
 class ResultHolder:
     exit_code: int = 1
     error: BaseException | None = None
+
+
+DEFAULT_ENVIRONMENT_PROMPT = (
+    "当前执行环境由启动脚本建立。llm-tty 核心只提供一条稳定的带外信道坐标："
+    "LLM_TTY_TELL_HOST 与 LLM_TTY_TELL_PORT。\n"
+    "如果你需要交还控制权、确认目标或等待人类回复，请使用当前环境原生提供的方式触发这条信道。"
+    "具体命令、协议、阻塞语义与返回内容都由该环境自行定义，而不是由 llm-tty 核心规定。"
+)
+
+
+def read_configured_tell_port() -> int:
+    value = os.environ.get("LLM_TTY_TELL_PORT", "").strip()
+    if not value:
+        raise RuntimeError("LLM_TTY_TELL_PORT is required")
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise RuntimeError("LLM_TTY_TELL_PORT must be an integer") from exc
+    if not (0 < port < 65536):
+        raise RuntimeError("LLM_TTY_TELL_PORT must be between 1 and 65535")
+    return port
+
+
+def build_default_environment(project_root: Path, launcher_arg: str | None, tell_port: int) -> EnvironmentSpec:
+    launcher = (launcher_arg or "").strip()
+    if launcher:
+        display_name = "launcher"
+        interactive_startup = True
+    else:
+        launcher = shlex.quote(str(project_root / "bin" / "start-local.sh"))
+        display_name = "local"
+        interactive_startup = False
+
+    default_shell = os.environ.get("SHELL", "/bin/bash")
+    return EnvironmentSpec(
+        command=[default_shell, "-lc", launcher],
+        env={
+            "LLM_TTY_TELL_HOST": "127.0.0.1",
+            "LLM_TTY_TELL_PORT": str(tell_port),
+        },
+        display_name=display_name,
+        prompt_text=DEFAULT_ENVIRONMENT_PROMPT,
+        interactive_startup=interactive_startup,
+        tell_server_host="0.0.0.0" if interactive_startup else "127.0.0.1",
+        ready_command=None,
+    )
+
+
+def prepare_tell_server(environment: EnvironmentSpec, tell_hub: TellHub, tell_port: int) -> TellServer:
+    tell_server = TellServer(hub=tell_hub, port=tell_port)
+    tell_server.start()
+    if environment.tell_server_host != tell_server.host:
+        tell_server.close()
+        tell_server = TellServer(hub=tell_hub, port=tell_port, host=environment.tell_server_host)
+        tell_server.start()
+    return tell_server
 
 
 def main() -> int:
@@ -29,23 +87,16 @@ def main() -> int:
     args = parser.parse_args()
     
     project_root = Path(__file__).resolve().parent.parent
-    launcher = (args.launcher or "").strip()
-    if launcher:
-        display_name = "launcher"
-        interactive_startup = True
-    else:
-        launcher = shlex.quote(str(project_root / "bin" / "start-local.sh"))
-        display_name = "local"
-        interactive_startup = False
-
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
+    tell_port = read_configured_tell_port()
+    environment = build_default_environment(project_root, args.launcher, tell_port=tell_port)
+    tell_server = prepare_tell_server(environment, tell_hub, tell_port)
     
     runtime = create_session_runtime(
-        launcher=launcher,
-        display_name=display_name,
-        interactive_startup=interactive_startup,
+        environment=environment,
+        tell_server=tell_server,
         project_root=project_root,
         tell_hub=tell_hub,
         session_store=session_store,
