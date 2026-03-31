@@ -7,18 +7,35 @@
 
 - `SYSTEM.md`: SWE-bench 专用 system prompt，要求模型直接修改工作树并在完成后调用 `escape`
 - `COMPACT.md`: SWE-bench 专用压缩提示
+- `prepare_instance.py`: 从官方数据接口准备严格的 agent 初始状态，只给 agent 基线仓库与 problem statement
 - `start-swebench-docker.sh`: Docker 版 launcher，把目标仓库挂载进容器后再启动 shell
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
 - `run_manifest.py`: 从本地 JSONL manifest 顺序运行多个实例，并聚合 predictions JSONL
+- `official_eval.py`: 调用官方 `swebench.harness.run_evaluation` 进行最终判分
 
 ## 用法
 
-准备一个已经 checkout 到目标基线 commit 的独立仓库，然后运行：
+严格模式下，先准备实例：
+
+```bash
+python3 swebench_harness/prepare_instance.py \
+  --instance-id django__django-10914 \
+  --output-dir /tmp/django__django-10914
+```
+
+这个步骤会：
+
+- clone 仓库到 `base_commit`
+- 写出 `problem_statement.txt`
+- 写出仅供 agent 使用的 `agent_input.json`
+- 另外保存 `eval_metadata.json`，供后续评测使用，但不应喂给 agent
+
+然后用准备好的基线仓库运行 agent：
 
 ```bash
 python3 swebench_harness/run_instance.py \
-  --repo /path/to/task-repo \
-  --problem-statement-file /path/to/problem_statement.txt \
+  --repo /tmp/django__django-10914/repo \
+  --problem-statement-file /tmp/django__django-10914/problem_statement.txt \
   --patch-output /tmp/model.patch \
   --image python:3.10-slim
 ```
@@ -36,6 +53,21 @@ python3 swebench_harness/run_instance.py \
 ```
 
 当前脚本只负责单实例执行。批量调度、容器编排、超时控制和官方 harness 对接，应由更外层脚本负责。
+
+最后再把 predictions 交给官方评测 harness：
+
+```bash
+python3 swebench_harness/official_eval.py \
+  --dataset-name princeton-nlp/SWE-bench_Lite \
+  --predictions-path /tmp/predictions.jsonl \
+  --run-id strict-eval-1 \
+  --instance-id django__django-10914
+```
+
+注意：
+
+- `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
+- `official_eval.py` 依赖官方 `swebench` Python 包；本仓库不复制官方判分逻辑
 
 ## 批量运行
 
