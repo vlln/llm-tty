@@ -9,6 +9,7 @@ from typing import Any
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from swebench_harness.paths import batch_output_dir
 from swebench_harness.run_instance import build_prediction_record, git_diff, run_llm_tty, build_task_prompt
 
 
@@ -32,7 +33,7 @@ def load_manifest(path: Path) -> list[dict[str, Any]]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run a batch of SWE-bench style tasks from a local JSONL manifest.")
     parser.add_argument("--manifest", required=True, help="JSONL manifest path.")
-    parser.add_argument("--output-dir", required=True, help="Directory for per-instance patch files and logs.")
+    parser.add_argument("--output-dir", help="Directory for per-instance patch files and logs. Defaults to swebench_harness/runtime/batch_runs/<manifest_stem>.")
     parser.add_argument("--predictions-jsonl", help="Optional aggregated predictions JSONL output path.")
     parser.add_argument("--model-name", default=None, help="Override model_name_or_path in predictions.")
     parser.add_argument("--llm-tty-root", default=str(Path(__file__).resolve().parent.parent), help="Path to the llm-tty project root.")
@@ -44,7 +45,7 @@ def main() -> int:
     args = parse_args()
     llm_tty_root = Path(args.llm_tty_root).resolve()
     manifest_path = Path(args.manifest).resolve()
-    output_dir = Path(args.output_dir).resolve()
+    output_dir = Path(args.output_dir).resolve() if args.output_dir else batch_output_dir(manifest_path)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"

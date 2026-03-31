@@ -4,10 +4,16 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
 from urllib.error import HTTPError
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from swebench_harness.paths import instance_dir
 
 
 DATASET_SERVER = "https://datasets-server.huggingface.co"
@@ -104,13 +110,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--instance-id", required=True, help="SWE-bench instance id.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
     parser.add_argument("--split", default="test", help="Dataset split.")
-    parser.add_argument("--output-dir", required=True, help="Directory where the repo and metadata will be written.")
+    parser.add_argument("--output-dir", help="Directory where the repo and metadata will be written. Defaults to swebench_harness/assets/instances/<instance_id>.")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    output_dir = Path(args.output_dir).resolve()
+    output_dir = Path(args.output_dir).resolve() if args.output_dir else instance_dir(args.instance_id)
     instance = fetch_instance(dataset_name=args.dataset_name, split=args.split, instance_id=args.instance_id)
     repo_dir = output_dir / "repo"
     if repo_dir.exists():

@@ -3,6 +3,11 @@
 这个目录提供一个最小的 `llm-tty` 适配层，用于在独立仓库里运行单个 SWE-bench 风格任务，并在退出后导出 patch。
 它现在只保留一条路径：Docker 作为 agent 运行环境。
 
+目录约定：
+
+- `assets/`: 静态资产。实例元数据、基线仓库副本等长期缓存放这里
+- `runtime/`: 动态运行输出。batch 结果、官方评测 report 等放这里
+
 ## 文件
 
 - `SYSTEM.md`: SWE-bench 专用 system prompt，要求模型直接修改工作树并在完成后调用 `escape`
@@ -19,8 +24,7 @@
 
 ```bash
 python3 swebench_harness/prepare_instance.py \
-  --instance-id django__django-10914 \
-  --output-dir /tmp/django__django-10914
+  --instance-id django__django-10914
 ```
 
 这个步骤会：
@@ -30,6 +34,7 @@ python3 swebench_harness/prepare_instance.py \
 - 写出 `problem_statement.txt`
 - 写出仅供 agent 使用的 `agent_input.json`
 - 另外保存 `eval_metadata.json`，供后续评测使用，但不应喂给 agent
+- 默认输出到 `swebench_harness/assets/instances/<instance_id>`
 
 然后用准备好的基线仓库运行 agent：
 
@@ -80,6 +85,7 @@ python3 swebench_harness/official_eval.py \
 
 - `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
 - `official_eval.py` 依赖官方 `swebench` Python 包；本仓库不复制官方判分逻辑
+- `official_eval.py` 默认把官方 report 写到 `swebench_harness/runtime/eval_reports/<run_id>`
 
 ## 批量运行
 
@@ -94,7 +100,6 @@ python3 swebench_harness/official_eval.py \
 ```bash
 python3 swebench_harness/run_manifest.py \
   --manifest /path/to/manifest.jsonl \
-  --output-dir /tmp/swebench-batch \
   --predictions-jsonl /tmp/predictions.jsonl \
   --image python:3.10-slim
 ```
@@ -105,3 +110,4 @@ python3 swebench_harness/run_manifest.py \
 - `<instance_id>.status.json`
 
 当前批量入口只做本地顺序调度，不负责 checkout、容器生命周期、并发或超时。
+未显式指定 `--output-dir` 时，batch 结果默认写到 `swebench_harness/runtime/batch_runs/<manifest_stem>`。
