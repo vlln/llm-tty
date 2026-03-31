@@ -13,19 +13,7 @@ def build_task_prompt(problem_statement: str) -> str:
     statement = problem_statement.strip()
     if not statement:
         raise ValueError("problem statement is empty")
-    return "\n\n".join(
-        [
-            "You are working on a SWE-bench-style software repair task.",
-            "Requirements:",
-            "- Inspect the repository and the relevant code first, then make the smallest necessary change.",
-            "- You may run tests or verification commands that are directly relevant to the issue.",
-            "- Every reply must be a raw shell command only. Do not output markdown, code fences, explanations, or `>` / `$` prefixes.",
-            "- The final answer must be reflected in the current repository worktree. Do not output a natural-language summary.",
-            "- As soon as you are confident the change is complete, call escape immediately.",
-            "Problem statement:",
-            statement,
-        ]
-    )
+    return statement
 
 
 def git_diff(repo_path: Path) -> str:

@@ -172,7 +172,7 @@ python3 -m llm_tty.main \
 除此之外，launcher 还需要支持一条 metadata 协议：
 
 - 当 `LLM_TTY_LAUNCHER_MODE=describe` 时，launcher 输出一段 JSON 描述自己的环境 metadata
-- 当前字段包括 `display_name`、`prompt_text`、`interactive_startup`、`tell_server_host`
+- 当前字段包括 `display_name`、`interactive_startup`、`tell_server_host`
 - `main.py` 只负责读取这段 metadata，然后按同一个 launcher 真正启动环境
 
 脚本职责只有两件事：

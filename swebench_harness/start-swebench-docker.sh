@@ -18,7 +18,7 @@ repo_path="$(cd "$repo_path" && pwd)"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<EOF
-{"display_name":"swebench-docker","prompt_text":"The current execution environment is a Docker container shell for a SWE-bench task. The target repository is already mounted at /workspace. Final evaluation only looks at changes in that repository worktree. Once the patch is ready, call escape immediately to return control. If needed, you may install the minimum dependencies required for this task.","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\""}
+{"display_name":"swebench-docker","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\""}
 EOF
   exit 0
 fi

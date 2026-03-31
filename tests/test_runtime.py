@@ -80,7 +80,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://example.test/tell",
             },
             display_name="launcher",
-            prompt_text="prompt",
             interactive_startup=True,
             tell_server_host="0.0.0.0",
         )
@@ -119,7 +118,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
             },
             display_name="local",
-            prompt_text="launcher prompt",
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -144,7 +142,7 @@ class RuntimeTest(unittest.TestCase):
                 runtime.close()
 
         self.assertEqual(messages[0]["role"], "system")
-        self.assertEqual(messages[0]["content"], "custom system\n\nlauncher prompt")
+        self.assertEqual(messages[0]["content"], "custom system")
 
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
@@ -156,7 +154,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://example.test/tell",
             },
             display_name="launcher",
-            prompt_text="prompt",
             interactive_startup=True,
             tell_server_host="0.0.0.0",
         )
@@ -190,7 +187,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://example.test/tell",
             },
             display_name="custom-env",
-            prompt_text="prompt",
             interactive_startup=True,
             tell_server_host="0.0.0.0",
         )
@@ -223,7 +219,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
             },
             display_name="local",
-            prompt_text="prompt",
             interactive_startup=False,
             tell_server_host="127.0.0.1",
         )
@@ -256,7 +251,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
             },
             display_name="local",
-            prompt_text="prompt",
             interactive_startup=False,
             tell_server_host="127.0.0.1",
         )
@@ -299,7 +293,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
             },
             display_name="local",
-            prompt_text="prompt",
             interactive_startup=False,
             tell_server_host="127.0.0.1",
             ready_command=ready_command,
@@ -332,7 +325,6 @@ class RuntimeTest(unittest.TestCase):
                 "LLM_TTY_TELL_URL": "http://example.test/tell",
             },
             display_name="launcher",
-            prompt_text="prompt",
             interactive_startup=False,
             tell_server_host="127.0.0.1",
         )

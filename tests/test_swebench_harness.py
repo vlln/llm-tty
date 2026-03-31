@@ -10,13 +10,10 @@ from swebench_harness.run_instance import build_prediction_record, build_task_pr
 
 
 class SwebenchHarnessTest(unittest.TestCase):
-    def test_build_task_prompt_includes_escape_and_problem_statement(self) -> None:
+    def test_build_task_prompt_returns_problem_statement_only(self) -> None:
         prompt = build_task_prompt("Fix the failing parser edge case.")
 
-        self.assertIn("call escape immediately", prompt)
-        self.assertIn("Fix the failing parser edge case.", prompt)
-        self.assertIn("final answer must be reflected in the current repository worktree", prompt)
-        self.assertIn("Do not output markdown", prompt)
+        self.assertEqual(prompt, "Fix the failing parser edge case.")
 
     def test_build_prediction_record_matches_swebench_shape(self) -> None:
         record = build_prediction_record(

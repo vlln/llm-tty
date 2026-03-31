@@ -47,14 +47,13 @@ def describe_launcher(command: str, tell_host: str, tell_port: int, tell_url: st
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"launcher describe output must be valid JSON: {result.stdout!r}") from exc
         
-    if missing := {"display_name", "prompt_text", "interactive_startup", "tell_server_host"} - payload.keys():
+    if missing := {"display_name", "interactive_startup", "tell_server_host"} - payload.keys():
         raise RuntimeError(f"launcher describe output missing fields: {sorted(missing)}")
         
     return EnvironmentSpec(
         command=[shell, "-lc", command],
         env=launcher_env,
         display_name=str(payload["display_name"]),
-        prompt_text=str(payload["prompt_text"]),
         interactive_startup=bool(payload["interactive_startup"]),
         tell_server_host=str(payload["tell_server_host"]),
         ready_command=(None if payload.get("ready_command") in {None, ""} else str(payload["ready_command"])),

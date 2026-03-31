@@ -32,7 +32,6 @@ class MainTest(unittest.TestCase):
             },
         )
         self.assertEqual(environment.display_name, "local")
-        self.assertTrue(environment.prompt_text.startswith("The current execution environment is an interactive shell"))
         self.assertFalse(environment.interactive_startup)
         self.assertEqual(environment.tell_server_host, "127.0.0.1")
         self.assertEqual(environment.ready_command, 'tell "Environment is ready. Waiting for instructions."')

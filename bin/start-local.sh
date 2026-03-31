@@ -7,7 +7,7 @@ tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<'EOF'
-{"display_name":"local","prompt_text":"The current execution environment is an interactive shell created by the launcher. The llm-tty core only provides stable out-of-band channel coordinates. In this shell, use the `tell` command whenever you need to return control, confirm the goal, or wait for user input.","interactive_startup":false,"tell_server_host":"127.0.0.1","ready_command":"tell \"Environment is ready. Waiting for instructions.\""}
+{"display_name":"local","interactive_startup":false,"tell_server_host":"127.0.0.1","ready_command":"tell \"Environment is ready. Waiting for instructions.\""}
 EOF
   exit 0
 fi

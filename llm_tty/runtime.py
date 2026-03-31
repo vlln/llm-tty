@@ -156,10 +156,7 @@ def create_session_runtime(
 
     system_prompt_file = system_prompt_path or (project_root / "SYSTEM.md")
     compact_prompt_file = compact_prompt_path or (project_root / "COMPACT.md")
-    system_prompt = "\n\n".join([
-        system_prompt_file.read_text(encoding="utf-8").strip(),
-        environment.prompt_text
-    ])
+    system_prompt = system_prompt_file.read_text(encoding="utf-8").strip()
     compact_prompt = compact_prompt_file.read_text(encoding="utf-8").strip()
 
     client = LLMClient()
