@@ -38,7 +38,8 @@ python3 swebench_harness/run_pipeline.py \
 - `official_eval.py`
 
 默认会自动读取仓库根目录的 `.env`。
-默认工作目录是 `swebench_harness/runs/<instance_id>`。
+默认工作目录是 `swebench_harness/runs/<instance_id>-<timestamp>`。
+每次运行都会自动创建新的目录，避免与上一次实例工作区冲突。
 官方 eval 也会在这个工作目录下生成 `logs/` 和 summary JSON，便于统一管理。
 仓库基线镜像会缓存在 `swebench_harness/cache/repos/`，同一个上游仓库重复跑时会直接复用这个本地 mirror。
 

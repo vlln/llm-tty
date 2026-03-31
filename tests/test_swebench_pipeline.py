@@ -4,6 +4,7 @@ import argparse
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from swebench_harness.run_pipeline import (
     build_paths,
     build_prepare_command,
     build_run_instance_command,
+    default_work_dir,
     load_dotenv,
     read_manifest,
     print_instance_list,
@@ -20,10 +22,27 @@ from swebench_harness.run_pipeline import (
 
 
 class SwebenchPipelineTest(unittest.TestCase):
-    def test_build_paths_defaults_to_tmp_instance_dir(self) -> None:
-        paths = build_paths("demo__1", None)
-        self.assertEqual(paths["work_dir"], Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1"))
-        self.assertEqual(paths["prediction"], Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1/prediction.json"))
+    def test_build_paths_defaults_to_unique_run_dir(self) -> None:
+        fixed_now = datetime(2026, 3, 31, 12, 34, 56)
+        with patch("swebench_harness.run_pipeline.datetime") as mock_datetime:
+            mock_datetime.now.return_value = fixed_now
+            mock_datetime.strftime = datetime.strftime
+            paths = build_paths("demo__1", None)
+
+        expected = Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1-20260331-123456")
+        self.assertEqual(paths["work_dir"], expected)
+        self.assertEqual(paths["prediction"], expected / "prediction.json")
+
+    def test_default_work_dir_avoids_existing_directory_collision(self) -> None:
+        fixed_now = datetime(2026, 3, 31, 12, 34, 56)
+        existing = Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1-20260331-123456")
+        with patch("swebench_harness.run_pipeline.datetime") as mock_datetime, patch.object(Path, "exists", autospec=True) as mock_exists:
+            mock_datetime.now.return_value = fixed_now
+            mock_datetime.strftime = datetime.strftime
+            mock_exists.side_effect = lambda path: path == existing
+            work_dir = default_work_dir("demo__1")
+
+        self.assertEqual(work_dir, Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1-20260331-123456-2"))
 
     def test_build_commands_include_expected_arguments(self) -> None:
         args = argparse.Namespace(

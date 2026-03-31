@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 if __package__ in {None, ""}:
@@ -21,7 +22,7 @@ def parse_args() -> argparse.Namespace:
     target.add_argument("--instance-id", help="SWE-bench instance id.")
     target.add_argument("--list-instances", action="store_true", help="List available instances for the selected dataset and exit.")
     parser.add_argument("--limit", type=int, default=50, help="Maximum number of instances printed by --list-instances.")
-    parser.add_argument("--work-dir", help="Working directory for prepared repo, exported patch, and predictions. Defaults to swebench_harness/runs/<instance_id>.")
+    parser.add_argument("--work-dir", help="Working directory for prepared repo, exported patch, and predictions. Defaults to a fresh directory under swebench_harness/runs/.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
     parser.add_argument("--split", default="test", help="Dataset split.")
     parser.add_argument("--model-name", help="Optional model_name_or_path override written into predictions.")
@@ -70,8 +71,20 @@ def print_instance_list(*, dataset_name: str, split: str, limit: int) -> int:
     return 0
 
 
+def default_work_dir(instance_id: str) -> Path:
+    runs_dir = PROJECT_ROOT / "swebench_harness" / "runs"
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base_name = f"{instance_id}-{stamp}"
+    candidate = runs_dir / base_name
+    suffix = 2
+    while candidate.exists():
+        candidate = runs_dir / f"{base_name}-{suffix}"
+        suffix += 1
+    return candidate
+
+
 def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
-    base = Path(work_dir).resolve() if work_dir else PROJECT_ROOT / "swebench_harness" / "runs" / instance_id
+    base = Path(work_dir).resolve() if work_dir else default_work_dir(instance_id)
     return {
         "work_dir": base,
         "repo": base / "repo",
