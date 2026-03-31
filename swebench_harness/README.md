@@ -15,8 +15,24 @@
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
 - `run_pipeline.py`: 薄总入口，顺序调用 prepare、agent、official eval
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
+- `install_swebench.sh`: 用 `uv` 安装官方 `swebench` 到仓库内的 `.venv-swebench`
 
 ## 用法
+
+首次运行前，如果当前 Python 里还没有官方 `swebench`，可以先执行：
+
+```bash
+./swebench_harness/install_swebench.sh
+```
+
+脚本会：
+
+- 检查 `uv` 是否可用
+- 在仓库根目录创建 `.venv-swebench`
+- 安装官方 `swebench`
+
+如果你直接运行 `prepare_instance.py`、`run_pipeline.py` 或 `official_eval.py`，它们现在也会自动检查 `swebench`；
+当前解释器缺失时，会优先复用 `.venv-swebench`，不存在则尝试用 `uv` 自动安装。
 
 如果你希望直接一条命令跑完整流程：
 
@@ -127,5 +143,6 @@ python3 swebench_harness/official_eval.py \
 
 - `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
 - `prepare_instance.py` 和 `official_eval.py` 都依赖官方 `swebench` Python 包
+- `run_pipeline.py`、`prepare_instance.py`、`official_eval.py` 现在都会自动自举到仓库内的 `.venv-swebench`
 - agent phase 默认直接复用官方 SWE-bench env image，不再提供自定义 agent image 路径
 - `swebench_harness/cache/repos/` 是静态 repo mirror cache；`swebench_harness/runs/` 是每次运行的动态可写工作区

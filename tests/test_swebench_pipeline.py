@@ -74,11 +74,12 @@ class SwebenchPipelineTest(unittest.TestCase):
                     tmpdir,
                     "--skip-eval",
                 ],
-            ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run:
+            ), patch("swebench_harness.run_pipeline.maybe_reexec_with_swebench") as mock_bootstrap, patch("swebench_harness.run_pipeline.subprocess.run") as mock_run:
                 mock_run.return_value.returncode = 0
                 exit_code = run_pipeline_main()
 
         self.assertEqual(exit_code, 0)
+        mock_bootstrap.assert_called_once()
         self.assertEqual(mock_run.call_count, 3)
         run_instance_command = mock_run.call_args_list[1].args[0]
         self.assertIn("sweb.env.x86_64.demo:latest", run_instance_command)

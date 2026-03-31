@@ -1,4 +1,5 @@
 .env
+.venv-swebench/
 __pycache__/
 *.pyc
 session/

@@ -9,6 +9,8 @@ import sys
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from swebench_harness.bootstrap import maybe_reexec_with_swebench
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the official SWE-bench evaluation harness on exported predictions.")
@@ -62,6 +64,7 @@ def build_command(args: argparse.Namespace) -> list[str]:
 
 
 def main() -> int:
+    maybe_reexec_with_swebench(Path(__file__).resolve().parent.parent)
     args = parse_args()
     if importlib.util.find_spec("swebench") is None:
         raise SystemExit("official SWE-bench package is not installed; install it before running official_eval.py")
