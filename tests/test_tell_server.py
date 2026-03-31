@@ -2,7 +2,8 @@ import threading
 import unittest
 from pathlib import Path
 import tempfile
-from unittest.mock import Mock
+import urllib.parse
+import urllib.request
 
 from llm_tty.tell_server import TellHub, TellServer
 from llm_tty.turn_control import TurnControlClient
@@ -35,28 +36,21 @@ class TellHubTest(unittest.TestCase):
             client.resume_turn()
             client.shutdown()
 
-    def test_send_payload_ignores_broken_pipe(self) -> None:
-        server = object.__new__(TellServer)
-        server.hub = TellHub()
-        server.control_client = None
-        handler_cls = server._build_handler()
-        handler = object.__new__(handler_cls)
-        handler.send_response = Mock()
-        handler.send_header = Mock()
-        handler.end_headers = Mock()
+    def test_tell_server_replies_over_http(self) -> None:
+        server = TellServer(TellHub(), port=0, request_reply=lambda message: f"reply:{message}")
+        server.start()
+        try:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{server.port}",
+                data=urllib.parse.urlencode({"tell": "hello"}).encode("utf-8"),
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=2) as response:
+                body = response.read().decode("utf-8")
+        finally:
+            server.close()
 
-        class BrokenWriter:
-            def write(self, payload: bytes) -> None:
-                raise BrokenPipeError(32, "broken pipe")
-
-        handler.wfile = BrokenWriter()
-
-        handler._send_payload(b"reply\n")
-
-        handler.send_response.assert_called_once()
-        handler.send_header.assert_any_call("Content-Type", "text/plain; charset=utf-8")
-        handler.send_header.assert_any_call("Content-Length", str(len(b"reply\n")))
-        handler.end_headers.assert_called_once()
+        self.assertEqual(body, "reply:hello\n")
 
 
 if __name__ == "__main__":

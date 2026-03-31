@@ -38,30 +38,20 @@ def parse_args() -> argparse.Namespace:
 def load_dotenv(dotenv_path: Path) -> None:
     if not dotenv_path.exists():
         return
-    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if not key or key in os.environ:
-            continue
-        os.environ[key] = value
+    for line in dotenv_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"): continue
+        if line.startswith("export "): line = line[7:].strip()
+        if "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
 
 
 def iter_instances(*, dataset_name: str, split: str):
     offset = 0
     while True:
-        query = (
-            f"dataset={dataset_name}&config=default&split={split}&offset={offset}&length={ROWS_PAGE_SIZE}"
-        )
-        data = fetch_json(f"{DATASET_SERVER}/rows?{query}")
-        rows = data.get("rows", [])
+        query = f"dataset={dataset_name}&config=default&split={split}&offset={offset}&length={ROWS_PAGE_SIZE}"
+        rows = fetch_json(f"{DATASET_SERVER}/rows?{query}").get("rows", [])
         if not isinstance(rows, list) or not rows:
             return
         for row in rows:
@@ -74,13 +64,10 @@ def iter_instances(*, dataset_name: str, split: str):
 
 
 def print_instance_list(*, dataset_name: str, split: str, limit: int) -> int:
-    count = 0
-    for record in iter_instances(dataset_name=dataset_name, split=split):
+    for count, record in enumerate(iter_instances(dataset_name=dataset_name, split=split)):
+        if count >= limit: break
         title = str(record.get("problem_statement", "")).splitlines()[0]
         print(f"{record['instance_id']}\t{record['repo']}\t{title}")
-        count += 1
-        if count >= limit:
-            break
     return 0
 
 
@@ -98,81 +85,43 @@ def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
 
 def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
     return [
-        sys.executable,
-        str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
-        "--instance-id",
-        args.instance_id,
-        "--dataset-name",
-        args.dataset_name,
-        "--split",
-        args.split,
-        "--output-dir",
-        str(paths["work_dir"]),
+        sys.executable, str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
+        "--instance-id", args.instance_id, "--dataset-name", args.dataset_name,
+        "--split", args.split, "--output-dir", str(paths["work_dir"]),
     ]
 
 
 def build_run_instance_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
     command = [
-        sys.executable,
-        str(PROJECT_ROOT / "swebench_harness" / "run_instance.py"),
-        "--repo",
-        str(paths["repo"]),
-        "--problem-statement-file",
-        str(paths["problem_statement"]),
-        "--patch-output",
-        str(paths["patch"]),
-        "--image",
-        args.image,
-        "--instance-id",
-        args.instance_id,
-        "--predictions-output",
-        str(paths["prediction"]),
+        sys.executable, str(PROJECT_ROOT / "swebench_harness" / "run_instance.py"),
+        "--repo", str(paths["repo"]), "--problem-statement-file", str(paths["problem_statement"]),
+        "--patch-output", str(paths["patch"]), "--image", args.image,
+        "--instance-id", args.instance_id, "--predictions-output", str(paths["prediction"]),
     ]
-    if args.model_name:
-        command.extend(["--model-name", args.model_name])
+    if args.model_name: command.extend(["--model-name", args.model_name])
     return command
 
 
 def build_jsonl_command(paths: dict[str, Path]) -> list[str]:
     return [
-        sys.executable,
-        "-c",
-        (
-            "import json, pathlib; "
-            f"record = json.loads(pathlib.Path({str(paths['prediction'])!r}).read_text(encoding='utf-8')); "
-            f"path = pathlib.Path({str(paths['predictions_jsonl'])!r}); "
-            "path.write_text(json.dumps(record, ensure_ascii=False) + '\\n', encoding='utf-8')"
-        ),
+        sys.executable, "-c",
+        f"import json, pathlib; record = json.loads(pathlib.Path({str(paths['prediction'])!r}).read_text('utf-8')); "
+        f"pathlib.Path({str(paths['predictions_jsonl'])!r}).write_text(json.dumps(record, ensure_ascii=False) + '\\n', 'utf-8')"
     ]
 
 
 def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
     command = [
-        sys.executable,
-        str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
-        "--dataset-name",
-        args.dataset_name,
-        "--split",
-        args.split,
-        "--predictions-path",
-        str(paths["predictions_jsonl"]),
-        "--run-id",
-        args.run_id or f"llm-tty-{args.instance_id}",
-        "--instance-id",
-        args.instance_id,
-        "--max-workers",
-        str(args.max_workers),
+        sys.executable, str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
+        "--dataset-name", args.dataset_name, "--split", args.split,
+        "--predictions-path", str(paths["predictions_jsonl"]),
+        "--run-id", args.run_id or f"llm-tty-{args.instance_id}",
+        "--instance-id", args.instance_id, "--max-workers", str(args.max_workers),
     ]
-    if args.timeout:
-        command.extend(["--timeout", str(args.timeout)])
-    if args.eval_mode == "local-build":
-        command.extend(["--namespace", "none"])
+    if args.timeout: command.extend(["--timeout", str(args.timeout)])
+    if args.eval_mode == "local-build": command.extend(["--namespace", "none"])
     command.extend(args.official_arg)
     return command
-
-
-def run_command(command: list[str], *, cwd: Path | None = None) -> int:
-    return subprocess.run(command, check=False, cwd=cwd).returncode
 
 
 def main() -> int:
@@ -184,19 +133,14 @@ def main() -> int:
     paths = build_paths(args.instance_id, args.work_dir)
     paths["work_dir"].mkdir(parents=True, exist_ok=True)
 
-    for command in (
-        build_prepare_command(args, paths),
-        build_run_instance_command(args, paths),
-        build_jsonl_command(paths),
-    ):
-        return_code = run_command(command, cwd=PROJECT_ROOT)
-        if return_code != 0:
+    for command in (build_prepare_command(args, paths), build_run_instance_command(args, paths), build_jsonl_command(paths)):
+        if (return_code := subprocess.run(command, check=False, cwd=PROJECT_ROOT).returncode) != 0:
             return return_code
 
     if args.skip_eval:
         return 0
 
-    return run_command(build_official_eval_command(args, paths), cwd=paths["work_dir"])
+    return subprocess.run(build_official_eval_command(args, paths), check=False, cwd=paths["work_dir"]).returncode
 
 
 if __name__ == "__main__":

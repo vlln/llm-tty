@@ -21,12 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CACHE_ROOT = PROJECT_ROOT / "swebench_harness" / "cache" / "repos"
 
 
-def dataset_alias(dataset_name: str) -> str:
-    return dataset_name.split("/")[-1].replace("-", "_")
-
-
 def fetch_json(url: str) -> dict[str, object]:
-    last_error: HTTPError | None = None
     for attempt in range(MAX_FETCH_RETRIES):
         try:
             with urllib.request.urlopen(url, timeout=60) as response:
@@ -39,25 +34,14 @@ def fetch_json(url: str) -> dict[str, object]:
                 raise
             last_error = exc
             time.sleep(1.5 * (attempt + 1))
-    if last_error is not None:
-        raise last_error
-    raise RuntimeError("unreachable")
+    raise last_error
 
 
 def fetch_instance(*, dataset_name: str, split: str, instance_id: str) -> dict[str, object]:
     offset = 0
     while True:
-        query = urllib.parse.urlencode(
-            {
-                "dataset": dataset_name,
-                "config": "default",
-                "split": split,
-                "offset": offset,
-                "length": ROWS_PAGE_SIZE,
-            }
-        )
-        url = f"{DATASET_SERVER}/rows?{query}"
-        data = fetch_json(url)
+        query = urllib.parse.urlencode({"dataset": dataset_name, "config": "default", "split": split, "offset": offset, "length": ROWS_PAGE_SIZE})
+        data = fetch_json(f"{DATASET_SERVER}/rows?{query}")
         rows = data.get("rows", [])
         if not isinstance(rows, list) or not rows:
             break
@@ -77,62 +61,31 @@ def repo_cache_dir(repo: str) -> Path:
 
 def ensure_repo_cache(*, repo: str, cache_dir: Path) -> None:
     cache_dir.parent.mkdir(parents=True, exist_ok=True)
-    repo_url = f"https://github.com/{repo}.git"
     if cache_dir.exists():
         subprocess.run(["git", "-C", str(cache_dir), "remote", "update", "--prune"], check=True)
         return
-    subprocess.run(
-        ["git", "clone", "--mirror", repo_url, str(cache_dir)],
-        check=True,
-        text=True,
-        capture_output=True,
-    )
+    subprocess.run(["git", "clone", "--mirror", f"https://github.com/{repo}.git", str(cache_dir)], check=True, text=True, capture_output=True)
 
 
 def clone_repo(*, repo: str, base_commit: str, repo_dir: Path, cache_dir: Path | None = None) -> None:
     repo_dir.parent.mkdir(parents=True, exist_ok=True)
     if cache_dir is not None:
         ensure_repo_cache(repo=repo, cache_dir=cache_dir)
-        subprocess.run(
-            ["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)],
-            check=True,
-            text=True,
-            capture_output=True,
-        )
-        subprocess.run(
-            ["git", "-C", str(repo_dir), "remote", "set-url", "origin", f"https://github.com/{repo}.git"],
-            check=True,
-        )
+        subprocess.run(["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)], check=True, text=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo_dir), "remote", "set-url", "origin", f"https://github.com/{repo}.git"], check=True)
     else:
-        subprocess.run(
-            ["git", "clone", "--filter=blob:none", f"https://github.com/{repo}.git", str(repo_dir)],
-            check=True,
-            text=True,
-            capture_output=True,
-        )
+        subprocess.run(["git", "clone", "--filter=blob:none", f"https://github.com/{repo}.git", str(repo_dir)], check=True, text=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo_dir), "checkout", "-q", base_commit], check=True)
 
 
 def write_agent_inputs(*, instance: dict[str, object], output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
-    allowed_agent_fields = {
-        "instance_id": str(instance["instance_id"]),
-        "repo": str(instance["repo"]),
-        "base_commit": str(instance["base_commit"]),
-        "problem_statement": str(instance["problem_statement"]),
-    }
-    eval_fields = {
-        "instance_id": str(instance["instance_id"]),
-        "repo": str(instance["repo"]),
-        "base_commit": str(instance["base_commit"]),
-        "problem_statement": str(instance["problem_statement"]),
-        "test_patch": str(instance["test_patch"]),
-        "FAIL_TO_PASS": str(instance["FAIL_TO_PASS"]),
-        "PASS_TO_PASS": str(instance["PASS_TO_PASS"]),
-        "patch": str(instance["patch"]),
-    }
-    (output_dir / "problem_statement.txt").write_text(allowed_agent_fields["problem_statement"] + "\n", encoding="utf-8")
-    (output_dir / "agent_input.json").write_text(json.dumps(allowed_agent_fields, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    problem_statement = str(instance["problem_statement"])
+    agent_fields = {k: str(instance[k]) for k in ("instance_id", "repo", "base_commit", "problem_statement")}
+    eval_fields = {**agent_fields, **{k: str(instance[k]) for k in ("test_patch", "FAIL_TO_PASS", "PASS_TO_PASS", "patch")}}
+    
+    (output_dir / "problem_statement.txt").write_text(problem_statement + "\n", encoding="utf-8")
+    (output_dir / "agent_input.json").write_text(json.dumps(agent_fields, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output_dir / "eval_metadata.json").write_text(json.dumps(eval_fields, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -150,15 +103,13 @@ def main() -> int:
     output_dir = Path(args.output_dir).resolve()
     instance = fetch_instance(dataset_name=args.dataset_name, split=args.split, instance_id=args.instance_id)
     repo_dir = output_dir / "repo"
+    
     if repo_dir.exists():
         raise SystemExit(f"output repo already exists: {repo_dir}")
-    clone_repo(
-        repo=str(instance["repo"]),
-        base_commit=str(instance["base_commit"]),
-        repo_dir=repo_dir,
-        cache_dir=repo_cache_dir(str(instance["repo"])),
-    )
+        
+    clone_repo(repo=str(instance["repo"]), base_commit=str(instance["base_commit"]), repo_dir=repo_dir, cache_dir=repo_cache_dir(str(instance["repo"])))
     write_agent_inputs(instance=instance, output_dir=output_dir)
+    
     manifest_record = {
         "instance_id": str(instance["instance_id"]),
         "repo": str(repo_dir),

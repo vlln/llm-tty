@@ -69,11 +69,12 @@ class SwebenchPipelineTest(unittest.TestCase):
                     tmpdir,
                     "--skip-eval",
                 ],
-            ), patch("swebench_harness.run_pipeline.run_command", side_effect=[0, 0, 0]) as run_command:
+            ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run:
+                mock_run.return_value.returncode = 0
                 exit_code = run_pipeline_main()
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(run_command.call_count, 3)
+        self.assertEqual(mock_run.call_count, 3)
 
     def test_load_dotenv_does_not_override_existing_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

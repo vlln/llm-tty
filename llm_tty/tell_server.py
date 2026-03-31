@@ -30,10 +30,8 @@ class TellHub:
         return request.response
 
     def next_request(self) -> TellRequest | None:
-        try:
-            return self._requests.get_nowait()
-        except Empty:
-            return None
+        try: return self._requests.get_nowait()
+        except Empty: return None
 
     def submit_reply(self, request: TellRequest, reply: str) -> None:
         request.response = reply
@@ -49,81 +47,55 @@ class TellServer:
         control_client: TurnControlClient | None = None,
         request_reply: Callable[[str], str] | None = None,
     ) -> None:
-        self.hub = hub
-        self.host = host
         self.control_client = control_client
-        self.request_reply = request_reply
         self._servers: list[ThreadingHTTPServer] = []
-        self._threads: list[Thread] = []
-        handler = self._build_handler()
-
-        primary = ThreadingHTTPServer((host, port), handler)
-        primary.control_client = control_client  # type: ignore[attr-defined]
-        self.port = primary.server_address[1]
-        self._servers.append(primary)
-
-        if host == "127.0.0.1" and socket.has_ipv6:
-            try:
-                class IPv6Server(ThreadingHTTPServer):
-                    address_family = socket.AF_INET6
-                ipv6_server = IPv6Server(("::1", self.port), handler)
-                ipv6_server.control_client = control_client  # type: ignore[attr-defined]
-                self._servers.append(ipv6_server)
-            except OSError:
-                pass
-
-    def start(self) -> None:
-        for server in self._servers:
-            thread = Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            self._threads.append(thread)
-
-    def close(self) -> None:
-        if self.control_client is not None:
-            try:
-                self.control_client.shutdown()
-            except OSError:
-                pass
-        for server in self._servers:
-            server.shutdown()
-            server.server_close()
-        for thread in self._threads:
-            thread.join(timeout=1)
-
-    def _build_handler(self) -> type[BaseHTTPRequestHandler]:
-        hub = self.hub
-        control_client = self.control_client
-        request_reply = getattr(self, "request_reply", None) or hub.request_reply
-
+        
+        reply_fn = request_reply or hub.request_reply
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
-                body = self.rfile.read(length).decode("utf-8", errors="replace")
-                if not (tell := parse_qs(body).get("tell", [""])[0]):
-                    self.send_error(HTTPStatus.BAD_REQUEST, "missing tell")
-                    return
+                if not (tell := parse_qs(self.rfile.read(length).decode("utf-8", "replace")).get("tell", [""])[0]):
+                    return self.send_error(HTTPStatus.BAD_REQUEST, "missing tell")
 
-                if control_client is not None:
-                    control_client.pause_turn()
-                try:
-                    reply = request_reply(tell)
+                if control_client: control_client.pause_turn()
+                try: reply = reply_fn(tell)
                 finally:
-                    if control_client is not None:
-                        control_client.resume_turn()
+                    if control_client: control_client.resume_turn()
+                
                 payload = (reply if reply.endswith("\n") else f"{reply}\n").encode("utf-8")
-                self._send_payload(payload)
-
-            def log_message(self, format: str, *args: object) -> None:
-                pass
-
-            def _send_payload(self, payload: bytes) -> None:
                 try:
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "text/plain; charset=utf-8")
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload)
-                except OSError:
-                    pass
+                except OSError: pass
+            def log_message(self, *args: object) -> None: pass
 
-        return Handler
+        families = [(socket.AF_INET, (host, port))]
+        if host == "127.0.0.1" and socket.has_ipv6:
+            families.append((socket.AF_INET6, ("::1", port)))
+            
+        for af, addr in families:
+            try:
+                class Srv(ThreadingHTTPServer): address_family = af
+                srv = Srv(addr, Handler)
+                if not self._servers: port = srv.server_address[1]
+                self._servers.append(srv)
+            except OSError: pass
+            
+        self.port = port
+        self._threads = [Thread(target=s.serve_forever, daemon=True) for s in self._servers]
+
+    def start(self) -> None:
+        for thread in self._threads: thread.start()
+
+    def close(self) -> None:
+        if self.control_client:
+            try: self.control_client.shutdown()
+            except OSError: pass
+        for server in self._servers:
+            server.shutdown()
+            server.server_close()
+        for thread in self._threads:
+            thread.join(timeout=1)

@@ -56,11 +56,9 @@ class PTYBridge:
     def start(self) -> None:
         pid, master_fd = pty.fork()
         if pid == 0:
-            if self.cwd:
-                os.chdir(self.cwd)
-            child_env = os.environ.copy()
-            child_env.update(self.env)
-            child_env["TERM"] = child_env.get("TERM", "xterm-256color")
+            if self.cwd: os.chdir(self.cwd)
+            child_env = {**os.environ, **self.env}
+            child_env.setdefault("TERM", "xterm-256color")
             os.execvpe(self.command[0], self.command, child_env)
         
         self.pid = pid
@@ -75,47 +73,37 @@ class PTYBridge:
 
         while True:
             now = time.monotonic()
-            if self._shutdown_requested:
-                return self._frame_from_buffer(buffer, reason="eof")
-            if self._pause_count == 0 and now >= deadline:
-                return self._frame_from_buffer(buffer, reason="idle")
+            if self._shutdown_requested: return self._frame_from_buffer(buffer, reason="eof")
+            if self._pause_count == 0 and now >= deadline: return self._frame_from_buffer(buffer, reason="idle")
 
             timeout = self.idle_timeout_ms / 1000
-            if self._pause_count == 0:
-                timeout = min(timeout, deadline - now)
-            readable, _, _ = select.select(self._select_handles(), [], [], max(0.0, timeout))
+            if self._pause_count == 0: timeout = min(timeout, deadline - now)
+            
+            readable, _, _ = select.select([h for h in (self.master_fd, self._control_server, *self._control_clients) if h is not None], [], [], max(0.0, timeout))
 
             if self._control_server in readable:
                 self._accept_control_client()
+                
             if self._control_clients:
                 control_state = self._consume_control_commands(readable)
-                if control_state == "paused" and paused_since is None:
-                    paused_since = time.monotonic()
+                if control_state == "paused" and paused_since is None: paused_since = time.monotonic()
                 elif control_state == "resumed" and paused_since is not None:
                     deadline += time.monotonic() - paused_since
                     paused_since = None
-                if self._shutdown_requested:
-                    return self._frame_from_buffer(buffer, reason="eof")
+                if self._shutdown_requested: return self._frame_from_buffer(buffer, reason="eof")
+
             if self.master_fd in readable:
-                if not (chunk := self._read_master_chunk()):
-                    return self._frame_from_buffer(buffer, reason="eof")
-
-                if self._pending_submit_echo:
-                    chunk = self._strip_submit_echo(chunk)
-
+                if not (chunk := self._read_master_chunk()): return self._frame_from_buffer(buffer, reason="eof")
+                if self._pending_submit_echo: chunk = self._strip_submit_echo(chunk)
                 self._record_event("tty.output", chunk)
                 buffer.extend(chunk)
 
-                text = self._normalize(buffer)
-                if boundary_checker and (boundary := boundary_checker(text)):
+                if boundary_checker and (boundary := boundary_checker(self._normalize(buffer))):
                     return self._frame_from_buffer(buffer, reason="boundary", boundary=boundary)
                 continue
 
-            if buffer and self._pause_count == 0:
-                return self._frame_from_buffer(buffer, reason="idle")
-            
-            if self._process_exited():
-                return self._frame_from_buffer(buffer, reason="eof")
+            if buffer and self._pause_count == 0: return self._frame_from_buffer(buffer, reason="idle")
+            if self._process_exited(): return self._frame_from_buffer(buffer, reason="eof")
 
     def handoff_stdio_until_boundary(self, boundary_checker: Callable[[str], str]) -> Frame:
         stdin_fd, stdout_fd = sys.stdin.fileno(), sys.stdout.fileno()
@@ -131,13 +119,10 @@ class PTYBridge:
             while True:
                 readable, _, _ = select.select([stdin_fd, self.master_fd], [], [])
                 if self.master_fd in readable:
-                    if not (chunk := self._read_master_chunk()):
-                        return self._frame_from_buffer(buffer, reason="eof")
-
+                    if not (chunk := self._read_master_chunk()): return self._frame_from_buffer(buffer, reason="eof")
                     os.write(stdout_fd, chunk)
                     buffer.extend(chunk)
-                    text = self._normalize(buffer)
-                    if boundary := boundary_checker(text):
+                    if boundary := boundary_checker(self._normalize(buffer)):
                         return self._frame_from_buffer(buffer, reason="boundary", boundary=boundary)
 
                 if stdin_fd in readable and (data := os.read(stdin_fd, 64)):
@@ -152,63 +137,49 @@ class PTYBridge:
         self._send(data, submit=False)
 
     def wait(self) -> int:
-        if self.exit_status is not None:
-            return self.exit_status
-        if self.pid is None:
-            return 0
+        if self.exit_status is not None: return self.exit_status
+        if self.pid is None: return 0
         _, status = os.waitpid(self.pid, 0)
         self.exit_status = self._decode_status(status)
         return self.exit_status
 
     def terminate(self) -> None:
         if self.pid:
-            try:
-                os.kill(self.pid, signal.SIGHUP)
-            except ProcessLookupError:
-                pass
+            try: os.kill(self.pid, signal.SIGHUP)
+            except ProcessLookupError: pass
 
     def close(self) -> None:
         for client in list(self._control_clients):
-            try:
-                client.close()
-            except OSError:
-                pass
+            try: client.close()
+            except OSError: pass
         self._control_clients.clear()
-        if self._control_server is not None:
-            try:
-                self._control_server.close()
-            except OSError:
-                pass
+        
+        if self._control_server:
+            try: self._control_server.close()
+            except OSError: pass
             self._control_server = None
+            
         if self.control_socket_path:
-            try:
-                os.unlink(self.control_socket_path)
-            except FileNotFoundError:
-                pass
+            try: os.unlink(self.control_socket_path)
+            except FileNotFoundError: pass
+            
         if self.master_fd is not None:
-            try:
-                os.close(self.master_fd)
-            except OSError:
-                pass
+            try: os.close(self.master_fd)
+            except OSError: pass
             self.master_fd = None
 
     def set_event_writer(self, event_writer: Callable[[str, dict[str, object]], None] | None) -> None:
         self.event_writer = event_writer
 
     def _read_master_chunk(self) -> bytes:
-        if self.master_fd is None:
-            raise RuntimeError("pty bridge not started")
-        try:
-            return os.read(self.master_fd, 4096)
-        except OSError:
-            return b""
+        if self.master_fd is None: return b""
+        try: return os.read(self.master_fd, 4096)
+        except OSError: return b""
 
     def _process_exited(self) -> bool:
-        if self.pid is None:
-            return True
+        if self.pid is None: return True
         result, status = os.waitpid(self.pid, os.WNOHANG)
-        if result != self.pid:
-            return False
+        if result != self.pid: return False
         self.exit_status = self._decode_status(status)
         return True
 
@@ -216,85 +187,62 @@ class PTYBridge:
         text = buffer.decode("utf-8", errors="replace").replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
         return ANSI_CSI_RE.sub("", ANSI_OSC_RE.sub("", text))
 
-    def _decode_raw(self, buffer: bytearray) -> str:
-        return buffer.decode("utf-8", errors="replace").replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
-
     def _frame_from_buffer(self, buffer: bytearray, *, reason: str, boundary: str = "") -> Frame:
         return Frame(
             text=self._normalize(buffer),
             reason=reason,
             boundary=boundary,
-            raw_text=self._decode_raw(buffer),
+            raw_text=buffer.decode("utf-8", errors="replace").replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n"),
         )
 
-    def _select_handles(self) -> list[object]:
-        handles: list[object] = []
-        if self.master_fd is not None:
-            handles.append(self.master_fd)
-        if self._control_server is not None:
-            handles.append(self._control_server)
-        handles.extend(self._control_clients.keys())
-        return handles
-
     def _start_control_server(self) -> None:
-        if not self.control_socket_path:
-            return
-        try:
-            os.unlink(self.control_socket_path)
-        except FileNotFoundError:
-            pass
+        if not self.control_socket_path: return
+        try: os.unlink(self.control_socket_path)
+        except FileNotFoundError: pass
         self._control_server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._control_server.bind(self.control_socket_path)
         self._control_server.listen()
         self._control_server.setblocking(False)
 
     def _accept_control_client(self) -> None:
-        if self._control_server is None:
-            return
+        if not self._control_server: return
         client, _ = self._control_server.accept()
         client.setblocking(False)
         self._control_clients[client] = bytearray()
 
     def _consume_control_commands(self, readable: list[object]) -> str | None:
-        state: str | None = None
+        state = None
         for client in list(self._control_clients):
-            if client not in readable:
-                continue
+            if client not in readable: continue
             try:
-                data = client.recv(4096)
-            except BlockingIOError:
-                continue
-            if not data:
-                client.close()
-                del self._control_clients[client]
-                continue
-            buffer = self._control_clients[client]
-            buffer.extend(data)
+                if not (data := client.recv(4096)):
+                    client.close()
+                    del self._control_clients[client]
+                    continue
+            except BlockingIOError: continue
+
+            buffer = self._control_clients[client] + data
             while b"\n" in buffer:
-                line, _, remainder = buffer.partition(b"\n")
-                buffer = bytearray(remainder)
-                self._control_clients[client] = buffer
-                if update := self._handle_control_command(line.decode("utf-8", errors="replace").strip()):
+                line, _, buffer = buffer.partition(b"\n")
+                if update := self._handle_control_command(line.decode("utf-8", "replace").strip()):
                     state = update
+            self._control_clients[client] = bytearray(buffer)
         return state
 
     def _handle_control_command(self, command: str) -> str | None:
         if command == "pause_turn":
             self._pause_count += 1
             return "paused" if self._pause_count == 1 else None
-        if command == "resume_turn":
-            if self._pause_count > 0:
-                self._pause_count -= 1
-                return "resumed" if self._pause_count == 0 else None
-            return None
+        if command == "resume_turn" and self._pause_count > 0:
+            self._pause_count -= 1
+            return "resumed" if self._pause_count == 0 else None
         if command == "shutdown":
             self._shutdown_requested = True
             return "shutdown"
         return None
 
     def _send(self, data: bytes, submit: bool) -> None:
-        if not data or self.master_fd is None:
-            return
+        if not data or self.master_fd is None: return
         
         self._pending_submit_echo = submit
         self._pending_submit_echo_bytes = data.replace(b"\n", b"\r\n") if submit else b""
@@ -303,25 +251,19 @@ class PTYBridge:
         os.write(self.master_fd, data)
 
     def _strip_submit_echo(self, chunk: bytes) -> bytes:
-        if not self._pending_submit_echo:
-            return chunk
+        if not self._pending_submit_echo: return chunk
 
-        chunk = self._consume_submit_prefix(chunk)
+        chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
         if self._pending_submit_echo_bytes and chunk:
             expected = self._pending_submit_echo_bytes
-            match_len = len(os.path.commonprefix([chunk, expected]))
-            if match_len:
-                chunk = chunk[match_len:]
-                self._pending_submit_echo_bytes = expected[match_len:]
+            if match_len := len(os.path.commonprefix([chunk, expected])):
+                chunk, self._pending_submit_echo_bytes = chunk[match_len:], expected[match_len:]
             else:
                 self._pending_submit_echo_bytes = b""
 
-        chunk = self._consume_submit_prefix(chunk)
+        chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
         self._pending_submit_echo = bool(self._pending_submit_echo_bytes)
         return chunk
-
-    def _consume_submit_prefix(self, chunk: bytes) -> bytes:
-        return SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
 
     def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
         if self.event_writer and chunk:

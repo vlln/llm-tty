@@ -6,13 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from swebench_harness.prepare_instance import clone_repo, dataset_alias, fetch_instance, repo_cache_dir, write_agent_inputs
+from swebench_harness.prepare_instance import clone_repo, fetch_instance, repo_cache_dir, write_agent_inputs
 
 
 class SwebenchPrepareTest(unittest.TestCase):
-    def test_dataset_alias_normalizes_name(self) -> None:
-        self.assertEqual(dataset_alias("princeton-nlp/SWE-bench_Lite"), "SWE_bench_Lite")
-
     def test_write_agent_inputs_separates_agent_and_eval_metadata(self) -> None:
         instance = {
             "instance_id": "demo__1",

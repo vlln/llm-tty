@@ -33,8 +33,8 @@ class TUI:
     def _run_stream_loop(self) -> None:
         stdin_fd, stdout_fd = sys.stdin.fileno(), sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
-
         tty.setraw(stdin_fd)
+        
         try:
             while self._running:
                 self._poll_events(stdout_fd)
@@ -47,38 +47,31 @@ class TUI:
                     tty.setraw(stdin_fd)
                     continue
                 
-                if select.select([stdin_fd], [], [], 0.05)[0]:
-                    if b"\x03" in os.read(stdin_fd, 64):
-                        raise KeyboardInterrupt
+                if select.select([stdin_fd], [], [], 0.05)[0] and b"\x03" in os.read(stdin_fd, 64):
+                    raise KeyboardInterrupt
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
 
     def _poll_events(self, stdout_fd: int) -> None:
         while True:
-            try:
-                self._apply_event(stdout_fd, self.event_queue.get_nowait())
-            except Empty:
-                break
+            try: self._apply_event(stdout_fd, self.event_queue.get_nowait())
+            except Empty: break
 
     def _apply_event(self, stdout_fd: int, event: dict[str, object]) -> None:
         event_type, data = str(event.get("type", "")), event.get("data", {})
-        if not isinstance(data, dict):
-            return
+        if not isinstance(data, dict): return
             
         if event_type == "session.ended":
             self._running = False
-        elif event_type == "runtime.error":
-            if text := str(data.get("text") or "").strip():
-                os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
-        elif event_type in {"tty.input", "tty.output"}:
-            if text := str(data.get("raw_text") or ""):
-                if event_type == "tty.input":
-                    text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
-                os.write(stdout_fd, text.encode("utf-8"))
+        elif event_type == "runtime.error" and (text := str(data.get("text") or "").strip()):
+            os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
+        elif event_type in {"tty.input", "tty.output"} and (text := str(data.get("raw_text") or "")):
+            if event_type == "tty.input":
+                text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
+            os.write(stdout_fd, text.encode("utf-8"))
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:
-        if not self._request:
-            return
+        if not self._request: return
             
         decoder = codecs.getincrementaldecoder("utf-8")()
         buffer = ""
@@ -87,8 +80,7 @@ class TUI:
         
         try:
             while self._running:
-                if not select.select([stdin_fd], [], [], 0.05)[0]:
-                    continue
+                if not select.select([stdin_fd], [], [], 0.05)[0]: continue
                     
                 for byte in os.read(stdin_fd, 64):
                     if byte == 0x03:  # Ctrl+C
@@ -101,17 +93,11 @@ class TUI:
                         self._tell_hub.submit_reply(self._request, buffer)
                         self._request = None
                         return
-                    elif byte == 0x0A:  # LF
-                        buffer += "\n"
-                    elif byte in {0x08, 0x7F}:  # Backspace
-                        buffer = buffer[:-1]
-                    elif byte >= 0x20:  # Printable
-                        if chunk := decoder.decode(bytes([byte]), final=False):
-                            buffer += chunk
-                        else:
-                            continue
-                    else:
-                        continue
+                    elif byte == 0x0A: buffer += "\n"
+                    elif byte in {0x08, 0x7F}: buffer = buffer[:-1]
+                    elif byte >= 0x20 and (chunk := decoder.decode(bytes([byte]), final=False)):
+                        buffer += chunk
+                    else: continue
                         
                     self._render_reply_buffer(stdout_fd, buffer)
         finally:
@@ -126,20 +112,10 @@ class TUI:
         self._reply_rendered_lines = current_lines
 
     def _clear_reply_buffer(self, stdout_fd: int) -> None:
-        payload = reset_reply_block(self._reply_rendered_lines)
+        os.write(stdout_fd, reset_reply_block(self._reply_rendered_lines).encode("utf-8"))
         self._reply_rendered_lines = 0
-        os.write(stdout_fd, payload.encode("utf-8"))
 
 
 def reset_reply_block(line_count: int) -> str:
-    if line_count <= 0:
-        return ""
-    parts: list[str] = []
-    for index in range(line_count):
-        parts.append("\r\x1b[2K")
-        if index < line_count - 1:
-            parts.append("\n")
-    parts.append("\x1b[1G")
-    if line_count > 1:
-        parts.append(f"\x1b[{line_count - 1}A\r")
-    return "".join(parts)
+    if line_count <= 0: return ""
+    return "".join("\r\x1b[2K\n" for _ in range(line_count - 1)) + "\r\x1b[2K\x1b[1G" + (f"\x1b[{line_count - 1}A\r" if line_count > 1 else "")
