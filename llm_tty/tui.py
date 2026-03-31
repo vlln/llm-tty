@@ -34,7 +34,6 @@ class TUI:
         stdin_fd, stdout_fd = sys.stdin.fileno(), sys.stdout.fileno()
         saved_mode = termios.tcgetattr(stdin_fd)
 
-        os.write(stdout_fd, stream_boundary("begin", self.session_id))
         tty.setraw(stdin_fd)
         try:
             while self._running:
@@ -53,7 +52,6 @@ class TUI:
                         raise KeyboardInterrupt
         finally:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_mode)
-            os.write(stdout_fd, stream_boundary("end", self.session_id))
 
     def _poll_events(self, stdout_fd: int) -> None:
         while True:
@@ -69,6 +67,9 @@ class TUI:
             
         if event_type == "session.ended":
             self._running = False
+        elif event_type == "runtime.error":
+            if text := str(data.get("text") or "").strip():
+                os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
         elif event_type in {"tty.input", "tty.output"}:
             if text := str(data.get("raw_text") or ""):
                 if event_type == "tty.input":
@@ -142,9 +143,3 @@ def reset_reply_block(line_count: int) -> str:
     if line_count > 1:
         parts.append(f"\x1b[{line_count - 1}A\r")
     return "".join(parts)
-
-
-def stream_boundary(kind: str, session_id: str) -> bytes:
-    label = "llm-tty begin" if kind == "begin" else "llm-tty end"
-    prefix = "" if kind == "begin" else "\n"
-    return f"{prefix}----- {label}: {session_id} -----\n".encode("utf-8")

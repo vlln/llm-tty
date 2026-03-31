@@ -9,39 +9,22 @@ from llm_tty.environment import EnvironmentSpec
 from llm_tty.pty_bridge import Frame
 from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
-from llm_tty.tell_server import TellHub
-
-
-class FakeTellServer:
-    instances: list["FakeTellServer"] = []
-
-    def __init__(self, hub: TellHub, port: int = 0, host: str = "127.0.0.1") -> None:
-        self.hub = hub
-        self.host = host
-        self.port = port or 43123
-        self.started = False
-        self.closed = False
-        self.__class__.instances.append(self)
-
-    def start(self) -> None:
-        self.started = True
-
-    def close(self) -> None:
-        self.closed = True
 
 
 class FakeBridge:
-    def __init__(self, command, env=None, cwd=None, event_writer=None, idle_timeout_ms=200, max_frame_ms=5000) -> None:
+    def __init__(self, command, env=None, cwd=None, event_writer=None, idle_timeout_ms=200, max_frame_ms=5000, control_socket_path=None) -> None:
         self.command = command
         self.env = env or {}
         self.cwd = cwd
         self.event_writer = event_writer
+        self.control_socket_path = control_socket_path
         self.started = False
         self.terminated = False
         self.closed = False
         self.handoff_calls = 0
         self.read_calls = 0
         self.sent_texts: list[str] = []
+        self.wait_result = 0
 
     def start(self) -> None:
         self.started = True
@@ -64,7 +47,7 @@ class FakeBridge:
         self.closed = True
 
     def wait(self) -> int:
-        return 0
+        return self.wait_result
 
     def send_text(self, text: str) -> None:
         self.sent_texts.append(text)
@@ -110,10 +93,9 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 runtime.close()
 
@@ -150,10 +132,9 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 runtime.complete_startup()
                 runtime.close()
@@ -185,10 +166,9 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 runtime.complete_startup()
                 runtime.close()
@@ -219,10 +199,9 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub()),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 runtime.complete_startup()
                 runtime.close()
@@ -230,9 +209,51 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(runtime.bridge.handoff_calls, 0)
         self.assertEqual(runtime.bridge.read_calls, 1)
 
+    def test_local_startup_replays_initial_frame_into_event_stream(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            prompt_text="prompt",
+            interactive_startup=False,
+            tell_server_host="127.0.0.1",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                runtime.bridge.read_frame = lambda boundary_checker=None: Frame(  # type: ignore[assignment]
+                    text="user@host:~$ ",
+                    reason="boundary",
+                    boundary="user@host:~$ ",
+                    raw_text="\x1b[32muser@host\x1b[0m:~$ ",
+                )
+                runtime.complete_startup()
+                startup_event = session_store.event_queue.get_nowait()
+                replay_event = session_store.event_queue.get_nowait()
+                runtime.close()
+
+        self.assertEqual(startup_event["type"], "session.started")
+        self.assertEqual(replay_event["type"], "tty.output")
+        self.assertEqual(replay_event["data"]["raw_text"], "\x1b[32muser@host\x1b[0m:~$ ")
+
     def test_empty_prompt_sends_ready_command_before_llm_turn(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
-        ready_command = 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=startup"'
+        ready_command = 'tell "startup"'
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
             env={
@@ -255,17 +276,16 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub()),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 exit_code = runtime.run("")
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(runtime.bridge.sent_texts, [ready_command])
 
-    def test_empty_prompt_does_not_send_ready_command_for_custom_launcher(self) -> None:
+    def test_request_stop_overrides_exit_code_after_bridge_shutdown(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./custom-launcher"],
@@ -276,9 +296,8 @@ class RuntimeTest(unittest.TestCase):
             },
             display_name="launcher",
             prompt_text="prompt",
-            interactive_startup=True,
-            tell_server_host="0.0.0.0",
-            ready_command=None,
+            interactive_startup=False,
+            tell_server_host="127.0.0.1",
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -289,17 +308,16 @@ class RuntimeTest(unittest.TestCase):
             ):
                 runtime = create_session_runtime(
                     environment=environment,
-                    tell_server=FakeTellServer(TellHub(), host="0.0.0.0"),
                     project_root=project_root,
-                    tell_hub=TellHub(),
                     session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
-                exit_code = runtime.run("")
+                runtime.bridge.wait_result = 129
+                runtime.request_stop(0)
+                turn = runtime._read_turn(expect_prompt=True)
+                runtime.close()
 
-        self.assertIsNone(environment.ready_command)
-        self.assertEqual(exit_code, 1)
-        self.assertEqual(runtime.bridge.sent_texts, [])
-
+        self.assertEqual(turn.exit_code, 0)
 
 if __name__ == "__main__":
     unittest.main()

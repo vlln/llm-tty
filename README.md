@@ -46,19 +46,19 @@
 
 核心运行时通过 tell server 提供这条标准出口的监听能力，并只向 launcher 注入中性的信道坐标：
 
+- `LLM_TTY_TELL_URL`
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
-- `LLM_TTY_TELL_URL`
 
 至于目标环境里如何接入这条信道，属于 launcher 和环境自己的职责，不属于 `llm-tty` 核心。
 
-其中 `LLM_TTY_TELL_URL` 不再由代码内部拼接，而是由外部显式配置。仓库内置的 shell launcher 只是直接透传这个变量，于是 shell 可以这样交还控制权：
+其中 `LLM_TTY_TELL_URL` 是唯一真值，必须由外部显式配置成带显式端口的完整 URL。核心会从这个 URL 中解析出 host/port，再把三者一起注入 launcher。仓库内置的 shell launcher 会把这条底层通道包装成环境原生命令 `tell`，于是 shell 可以这样交还控制权：
 
 ```bash
-curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
+tell "请提供下一步目标"
 ```
 
-运行时会在 `LLM_TTY_TELL_PORT` 指定的端口启动 tell endpoint；`LLM_TTY_TELL_URL` 则由你自己决定应该暴露成什么地址。`curl` 的响应正文就是用户输入。
+运行时会从 `LLM_TTY_TELL_URL` 中解析出监听端口并启动 tell endpoint；`LLM_TTY_TELL_URL` 则由你自己决定应该暴露成什么地址。对于 shell 示例，`tell` 底层仍然可以走 HTTP，但 HTTP 只是 launcher 的实现细节，不再直接暴露为 agent-facing 命令。
 
 如果你希望远端环境直接与人类对话，那么应当由你自己完成这条 URL 的部署与可达性设计，例如：
 
@@ -66,7 +66,13 @@ curl -X POST ${LLM_TTY_TELL_URL} -d "tell=请提供下一步目标"
 - 选择是否通过 SSH 隧道、Nginx、Caddy、Cloudflare Tunnel 等方式转发
 - 决定远端环境最终看到的是本机地址、局域网地址还是公网地址
 
-如果某个环境既不能直接 `curl`，也不能原生说 `tell` 协议，那么应当由该环境的启动层或兼容转发层负责把环境内部事件映射到 tell 信道。例如：
+不同环境应当把 tell server 包装成自己的原生交互方式。例如：
+
+- shell 环境把它包装成 `tell` 命令
+- 游戏环境把它包装成游戏内命令、控制台指令或日志触发器
+- 受限执行器把它包装成 DSL 指令、sidecar 进程或本地代理
+
+如果某个环境既不能直接访问 tell endpoint，也不能原生说 `tell` 协议，那么应当由该环境的启动层或兼容转发层负责把环境内部事件映射到 tell 信道。例如：
 
 - 游戏日志被后台脚本捕捉后，再由该脚本向 tell endpoint 发请求
 - 远端专用网关先接收环境内部 JSON 事件，再转成 tell 请求
@@ -105,7 +111,7 @@ source .env
 python3 -m llm_tty.main "检查当前环境，然后告诉我你的计划。"
 ```
 
-如果不传 prompt 参数，仓库内置的默认 local shell 环境会先自动发起一条 startup tell，请用户提供当前任务或下一步目标；这条 startup 命令由具体环境定义，核心只负责执行环境提供的 `ready_command`。自定义 launcher 默认不会被自动注入这条命令。
+如果不传 prompt 参数，`llm-tty` 会执行 launcher 在 metadata 中声明的 `ready_command`；如果传了 prompt，则直接把该 prompt 作为首条用户消息发送，而不会执行 `ready_command`。
 
 如果希望在任意目录直接运行，可以把仓库里的脚本软链接到 `PATH`：
 
@@ -133,16 +139,37 @@ python3 -m llm_tty.main \
 
 `llm-tty` 的主要扩展点就是 launcher 脚本，而不是在代码里继续新增内置环境类型。
 
+如果希望用于管道、脚本或 benchmark，可以使用 print 模式：
+
+```bash
+python3 -m llm_tty.main -p "检查当前仓库，然后运行测试"
+```
+
+此模式下：
+
+- 不启动 TUI
+- 传入的 prompt 会直接作为首条用户消息
+- 前台程序的 `tty.output` 会直接打印到 stdout
+- 一旦环境内部触发 `tell`，当前会话就会结束并退出
+
 `llm-tty` 只向启动脚本注入最小信道环境变量：
 
+- `LLM_TTY_TELL_URL`
 - `LLM_TTY_TELL_HOST`
 - `LLM_TTY_TELL_PORT`
-- `LLM_TTY_TELL_URL`
+
+其中 `LLM_TTY_TELL_URL` 是唯一真值，必须显式包含端口；`LLM_TTY_TELL_HOST` / `LLM_TTY_TELL_PORT` 只是核心从 URL 解析后派生出来、方便 launcher 使用的值。
+
+除此之外，launcher 还需要支持一条 metadata 协议：
+
+- 当 `LLM_TTY_LAUNCHER_MODE=describe` 时，launcher 输出一段 JSON 描述自己的环境 metadata
+- 当前字段包括 `display_name`、`prompt_text`、`interactive_startup`、`tell_server_host`
+- `main.py` 只负责读取这段 metadata，然后按同一个 launcher 真正启动环境
 
 脚本职责只有两件事：
 
 1. 自己定义和建立完整计算环境
-2. 在目标环境中把宿主侧 tell 信道接成该环境可用的兼容出口，然后暴露一个稳定前台 TTY
+2. 在目标环境中把宿主侧 tell 信道接成该环境可用的兼容出口，并在 describe 模式下提供该环境自己的启动语义 metadata，然后暴露一个稳定前台 TTY
 
 如果环境启动本身需要交互，例如 SSH 密码登录，也应当放进同一个启动脚本里处理：
 
@@ -153,14 +180,15 @@ python3 -m llm_tty.main \
 ```
 
 脚本里的 `ssh` 会直接在当前终端里处理 host key 确认和密码输入，然后继续建立远端会话；`llm-tty` 只消费这条统一的启动路径。
-交互式启动输出会先直接显示在终端里；只有当启动脚本真正进入稳定前台 TTY 后，`llm-tty` 才打印 `begin` 并接管后续 agent 循环。
+对于 `LLM_TTY_TELL_URL=http://127.0.0.1:<port>` 这类宿主 loopback 地址，内置 `start-ssh.sh` 会自动建立一条 `ssh -R` 反向转发，并把远端环境里的 `LLM_TTY_TELL_URL` 改写成远端可达的 `http://127.0.0.1:<port>`。
+交互式启动场景下，`begin/end` 统一由 `main.py` 输出；启动脚本自身的原始交互输出仍直接显示在当前终端。
 
 例如，仓库内置的 [start-docker.sh](./bin/start-docker.sh) 支持只传容器名，并会自动：
 
 1. 检查容器是否存在
 2. 不存在则用 `python:3.10-slim` 创建
 3. 已存在但未运行则自动启动
-4. 进入容器并准备 shell 可直接使用的 `LLM_TTY_TELL_URL`
+4. 进入容器并准备 shell 可直接使用的 `tell` 命令
 
 例如：
 
@@ -193,7 +221,7 @@ TUI 只 tail `events.jsonl`。
 llm_tty/
   main.py               # CLI 入口
   runtime.py            # 会话主循环
-  environment.py        # 统一 launcher 解析与协议变量注入
+  environment.py        # launcher metadata 的运行时结构
   pty_bridge.py         # pty 启动、读写、切帧
   boundary_detectors.py # prompt 等强边界检测
   llm_client.py         # OpenAI-compatible client

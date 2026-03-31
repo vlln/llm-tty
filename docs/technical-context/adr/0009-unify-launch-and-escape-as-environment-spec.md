@@ -26,7 +26,7 @@ Accepted
 - 启动环境变量 `env`
 - 启动目录 `cwd`
 - 给模型的环境提示 `prompt_text`
-- 可选的初始出口命令 `ready_command`
+- 启动期交互行为描述 `interactive_startup`
 
 运行时不再维护旧的 `SessionTarget` / `resolve_target` 路径。
 

@@ -10,7 +10,6 @@ from .environment import EnvironmentSpec
 from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
-from .tell_server import TellHub, TellServer
 
 
 @dataclass
@@ -23,15 +22,14 @@ class TurnResult:
 @dataclass
 class SessionRuntime:
     project_root: Path
-    tell_hub: TellHub
     session_store: SessionStore
     detector: PromptDetector
-    tell_server: TellServer
     environment: EnvironmentSpec
     client: LLMClient
     context: ContextManager
     bridge: PTYBridge
     current_prompt: str = ""
+    requested_exit_code: int | None = None
 
     def complete_startup(self) -> int | None:
         if self.environment.interactive_startup:
@@ -40,6 +38,8 @@ class SessionRuntime:
             frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
             
         self.bridge.set_event_writer(self.session_store.append_event)
+        if not self.environment.interactive_startup and frame.raw_text:
+            self.session_store.append_event("tty.output", {"raw_text": frame.raw_text})
         self.current_prompt = frame.boundary or self.detector.detect(frame.text)
         
         return self._finish(self.bridge.wait()) if frame.reason == "eof" else None
@@ -56,7 +56,10 @@ class SessionRuntime:
     def close(self) -> None:
         self.bridge.terminate()
         self.bridge.close()
-        self.tell_server.close()
+
+    def request_stop(self, exit_code: int = 0) -> None:
+        self.requested_exit_code = exit_code
+        self.bridge.terminate()
 
     def _run_loop(self, prompt: str) -> int:
         if (answer := prompt.strip()) == "/exit":
@@ -101,16 +104,17 @@ class SessionRuntime:
                     break
             if frame.reason == "eof":
                 break
-            if frame.reason == "idle":
-                if self.tell_hub.is_busy():
-                    continue
-                if not expect_prompt or any(p.strip() for p in chunks):
-                    break
+            if frame.reason == "idle" and (not expect_prompt or any(p.strip() for p in chunks)):
+                break
                 
         return TurnResult(
             output="\n".join(part for part in chunks if part.strip()),
             prompt=self.current_prompt,
-            exit_code=self.bridge.wait() if frame.reason == "eof" else None
+            exit_code=(
+                self.requested_exit_code
+                if frame.reason == "eof" and self.requested_exit_code is not None
+                else (self.bridge.wait() if frame.reason == "eof" else None)
+            ),
         )
 
     def _get_llm_reply(self) -> str:
@@ -138,14 +142,12 @@ class SessionRuntime:
         normalized = reply.strip().upper().replace(" ", "").replace("-", "")
         return {"CTRLC": b"\x03", "^C": b"\x03", "CTRLD": b"\x04", "^D": b"\x04", "CTRLZ": b"\x1a", "^Z": b"\x1a"}.get(normalized)
 
-
 def create_session_runtime(
     *,
     environment: EnvironmentSpec,
-    tell_server: TellServer,
     project_root: Path,
-    tell_hub: TellHub,
     session_store: SessionStore,
+    control_socket_path: str,
 ) -> SessionRuntime:
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
     session_store.append_event("session.started", {"command": environment.command, "environment": environment.display_name})
@@ -163,11 +165,11 @@ def create_session_runtime(
         initial_messages=[{"role": "system", "content": system_prompt}],
     )
 
-    bridge = PTYBridge(command=environment.command, env=environment.env)
+    bridge = PTYBridge(command=environment.command, env=environment.env, control_socket_path=control_socket_path)
     bridge.start()
     
     return SessionRuntime(
-        project_root=project_root, tell_hub=tell_hub, session_store=session_store,
-        detector=detector, tell_server=tell_server, environment=environment,
+        project_root=project_root, session_store=session_store,
+        detector=detector, environment=environment,
         client=client, context=context, bridge=bridge,
     )

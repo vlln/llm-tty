@@ -1,16 +1,25 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+from queue import Empty
 import shlex
+import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
+from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
 from .environment import EnvironmentSpec
+from .llm_client import LLMError
+from .pty_bridge import ANSI_CSI_RE, ANSI_OSC_RE
 from .runtime import create_session_runtime
 from .session_store import SessionStore, generate_session_id
 from .tell_server import TellHub, TellServer
+from .turn_control import TurnControlClient
 from .tui import TUI
 
 
@@ -20,26 +29,7 @@ class ResultHolder:
     error: BaseException | None = None
 
 
-DEFAULT_ENVIRONMENT_PROMPT = (
-    "当前执行环境由启动脚本建立。llm-tty 核心只提供一条稳定的带外信道坐标："
-    "LLM_TTY_TELL_HOST 与 LLM_TTY_TELL_PORT。\n"
-    "如果你需要交还控制权、确认目标或等待人类回复，请使用当前环境原生提供的方式触发这条信道。"
-    "具体命令、协议、阻塞语义与返回内容都由该环境自行定义，而不是由 llm-tty 核心规定。"
-)
-DEFAULT_STARTUP_TELL_COMMAND = 'curl -X POST "$LLM_TTY_TELL_URL" -d "tell=请提供当前任务或下一步目标"'
-
-
-def read_configured_tell_port() -> int:
-    value = os.environ.get("LLM_TTY_TELL_PORT", "").strip()
-    if not value:
-        raise RuntimeError("LLM_TTY_TELL_PORT is required")
-    try:
-        port = int(value)
-    except ValueError as exc:
-        raise RuntimeError("LLM_TTY_TELL_PORT must be an integer") from exc
-    if not (0 < port < 65536):
-        raise RuntimeError("LLM_TTY_TELL_PORT must be between 1 and 65535")
-    return port
+PRINT_PROMPT_DETECTOR = PromptDetector(HARD_BOUNDARY_PATTERNS)
 
 
 def read_configured_tell_url() -> str:
@@ -49,51 +39,65 @@ def read_configured_tell_url() -> str:
     return value
 
 
-def _base_environment(*, launcher: str, display_name: str, interactive_startup: bool, tell_port: int) -> EnvironmentSpec:
+def parse_tell_endpoint() -> tuple[str, int, str]:
+    value = read_configured_tell_url()
+    parsed = urlparse(value)
+    if not parsed.scheme or not parsed.hostname:
+        raise RuntimeError("LLM_TTY_TELL_URL must be a full URL with scheme and host")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError("LLM_TTY_TELL_URL must include a valid explicit port") from exc
+    if port is None:
+        raise RuntimeError("LLM_TTY_TELL_URL must include an explicit port")
+    if not (0 < port < 65536):
+        raise RuntimeError("LLM_TTY_TELL_URL port must be between 1 and 65535")
+    return parsed.hostname, port, value
+
+
+def launcher_environment(*, tell_host: str, tell_port: int, tell_url: str) -> dict[str, str]:
     default_shell = os.environ.get("SHELL", "/bin/bash")
+    return {
+        "LLM_TTY_TELL_HOST": tell_host,
+        "LLM_TTY_TELL_PORT": str(tell_port),
+        "LLM_TTY_TELL_URL": tell_url,
+        "SHELL": default_shell,
+    }
+
+
+def default_launcher_command(project_root: Path) -> str:
+    return shlex.quote(str(project_root / "bin" / "start-local.sh"))
+
+
+def describe_launcher(command: str, tell_host: str, tell_port: int, tell_url: str) -> EnvironmentSpec:
+    shell = os.environ.get("SHELL", "/bin/bash")
+    env = os.environ.copy()
+    env.update(launcher_environment(tell_host=tell_host, tell_port=tell_port, tell_url=tell_url))
+    env["LLM_TTY_LAUNCHER_MODE"] = "describe"
+    result = subprocess.run(
+        [shell, "-lc", command],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"launcher describe output must be valid JSON: {result.stdout!r}") from exc
+    required_fields = {"display_name", "prompt_text", "interactive_startup", "tell_server_host"}
+    missing = required_fields.difference(payload)
+    if missing:
+        raise RuntimeError(f"launcher describe output missing fields: {sorted(missing)}")
     return EnvironmentSpec(
-        command=[default_shell, "-lc", launcher],
-        env={
-            "LLM_TTY_TELL_HOST": "127.0.0.1",
-            "LLM_TTY_TELL_PORT": str(tell_port),
-            "LLM_TTY_TELL_URL": read_configured_tell_url(),
-        },
-        display_name=display_name,
-        prompt_text=DEFAULT_ENVIRONMENT_PROMPT,
-        interactive_startup=interactive_startup,
-        tell_server_host="0.0.0.0" if interactive_startup else "127.0.0.1",
-        ready_command=None,
+        command=[shell, "-lc", command],
+        env=launcher_environment(tell_host=tell_host, tell_port=tell_port, tell_url=tell_url),
+        display_name=str(payload["display_name"]),
+        prompt_text=str(payload["prompt_text"]),
+        interactive_startup=bool(payload["interactive_startup"]),
+        tell_server_host=str(payload["tell_server_host"]),
+        ready_command=(None if payload.get("ready_command") in {None, ""} else str(payload["ready_command"])),
     )
-
-
-def build_local_shell_environment(project_root: Path, tell_port: int) -> EnvironmentSpec:
-    environment = _base_environment(
-        launcher=shlex.quote(str(project_root / "bin" / "start-local.sh")),
-        display_name="local",
-        interactive_startup=False,
-        tell_port=tell_port,
-    )
-    environment.ready_command = DEFAULT_STARTUP_TELL_COMMAND
-    return environment
-
-
-def build_launcher_environment(launcher_arg: str, tell_port: int) -> EnvironmentSpec:
-    return _base_environment(
-        launcher=launcher_arg.strip(),
-        display_name="launcher",
-        interactive_startup=True,
-        tell_port=tell_port,
-    )
-
-
-def prepare_tell_server(environment: EnvironmentSpec, tell_hub: TellHub, tell_port: int) -> TellServer:
-    tell_server = TellServer(hub=tell_hub, port=tell_port)
-    tell_server.start()
-    if environment.tell_server_host != tell_server.host:
-        tell_server.close()
-        tell_server = TellServer(hub=tell_hub, port=tell_port, host=environment.tell_server_host)
-        tell_server.start()
-    return tell_server
 
 
 def main() -> int:
@@ -103,6 +107,7 @@ def main() -> int:
         description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
+    parser.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
     parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
     args = parser.parse_args()
     
@@ -110,52 +115,170 @@ def main() -> int:
     session_id = generate_session_id()
     session_store = SessionStore(project_root / "session", session_id)
     tell_hub = TellHub()
-    tell_port = read_configured_tell_port()
-    if args.launcher:
-        environment = build_launcher_environment(args.launcher, tell_port)
-    else:
-        environment = build_local_shell_environment(project_root, tell_port)
-    tell_server = prepare_tell_server(environment, tell_hub, tell_port)
-    
+    tell_host, tell_port, tell_url = parse_tell_endpoint()
+    launcher_command = args.launcher.strip() if args.launcher else default_launcher_command(project_root)
+    environment = describe_launcher(launcher_command, tell_host, tell_port, tell_url)
+    control_socket_path = str(session_store.session_dir / "pty-control.sock")
     runtime = create_session_runtime(
         environment=environment,
-        tell_server=tell_server,
         project_root=project_root,
-        tell_hub=tell_hub,
         session_store=session_store,
+        control_socket_path=control_socket_path,
     )
-    
+    control_client = TurnControlClient(control_socket_path)
+    stop_on_tell = threading.Event()
+    tell_server = TellServer(
+        hub=tell_hub,
+        port=tell_port,
+        host=environment.tell_server_host,
+        control_client=control_client,
+        request_reply=(_print_mode_tell_handler(stop_on_tell, runtime) if args.print_mode else None),
+    )
+    tell_server.start()
+
     try:
+        if not args.print_mode:
+            os.write(sys.stdout.fileno(), stream_boundary("begin", session_id))
         if (startup_exit_code := runtime.complete_startup()) is not None:
-            runtime.close()
             return startup_exit_code
-    except BaseException:
+
+        result = ResultHolder()
+
+        def worker() -> None:
+            try:
+                result.exit_code = runtime.run(args.prompt)
+            except BaseException as exc:
+                result.error = exc
+                session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+
+        if args.print_mode:
+            _run_print_loop(
+                event_queue=session_store.event_queue,
+                runtime=runtime,
+                thread=thread,
+                result=result,
+                stop_on_tell=stop_on_tell,
+            )
+        else:
+            ui = TUI(session_id=session_id, event_queue=session_store.event_queue, tell_hub=tell_hub)
+            if not ui.run():
+                ui.stop()
+                return 130
+            thread.join()
+
+        if result.error:
+            raise result.error
+        return 0 if args.print_mode and stop_on_tell.is_set() else result.exit_code
+    finally:
         runtime.close()
-        raise
+        tell_server.close()
+        if not args.print_mode:
+            os.write(sys.stdout.fileno(), stream_boundary("end", session_id))
 
-    ui = TUI(session_id=session_id, event_queue=session_store.event_queue, tell_hub=tell_hub)
-    result = ResultHolder()
 
-    def worker() -> None:
+def stream_boundary(kind: str, session_id: str) -> bytes:
+    label = "llm-tty begin" if kind == "begin" else "llm-tty end"
+    prefix = "" if kind == "begin" else "\n"
+    return f"{prefix}----- {label}: {session_id} -----\n".encode("utf-8")
+
+
+def _run_print_loop(
+    *,
+    event_queue,
+    runtime,
+    thread: threading.Thread,
+    result: ResultHolder,
+    stop_on_tell: threading.Event,
+) -> None:
+    stdout_fd = sys.stdout.fileno()
+    while thread.is_alive():
+        _drain_print_events(stdout_fd, event_queue)
+        if stop_on_tell.is_set():
+            runtime.request_stop(0)
+        thread.join(timeout=0.05)
+    _drain_print_events(stdout_fd, event_queue)
+
+
+def _drain_print_events(stdout_fd: int, event_queue) -> None:
+    while True:
         try:
-            result.exit_code = runtime.run(args.prompt)
-        except BaseException as exc:
-            result.error = exc
-            session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
+            event = event_queue.get_nowait()
+        except Empty:
+            return
+        event_type = str(event.get("type", ""))
+        data = event.get("data", {})
+        if not isinstance(data, dict):
+            continue
+        if event_type == "tty.output":
+            if text := str(data.get("raw_text") or ""):
+                if _should_print_raw_output(text):
+                    os.write(stdout_fd, text.encode("utf-8"))
+        elif event_type == "runtime.error":
+            if text := str(data.get("text") or "").strip():
+                os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    
-    if not ui.run():
-        ui.stop()
+
+def _print_mode_tell_handler(stop_on_tell: threading.Event, runtime):
+    stdout_fd = sys.stdout.fileno()
+
+    def handle(message: str) -> str:
+        payload = message if message.endswith("\n") else f"{message}\n"
+        os.write(stdout_fd, payload.encode("utf-8"))
+        stop_on_tell.set()
+        runtime.request_stop(0)
+        return ""
+
+    return handle
+
+
+def _should_print_raw_output(raw_text: str) -> bool:
+    normalized = _normalize_terminal_text(raw_text)
+    if not normalized.strip():
+        return False
+    stripped = normalized.strip("\n")
+    if "\n" not in stripped and PRINT_PROMPT_DETECTOR.detect(stripped) == stripped:
+        return False
+    return True
+
+
+def _normalize_terminal_text(text: str) -> str:
+    normalized = text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    return ANSI_CSI_RE.sub("", ANSI_OSC_RE.sub("", normalized))
+
+
+def _friendly_error_message(exc: BaseException) -> str:
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = (exc.stderr or exc.stdout or "").strip()
+        return "launcher describe failed" if not detail else f"launcher describe failed: {detail}"
+
+    message = str(exc)
+    if message == "LLM_TTY_TELL_URL is required":
+        return "配置缺失: 请设置 LLM_TTY_TELL_URL，例如 `export LLM_TTY_TELL_URL=http://127.0.0.1:9595`。"
+    if message.startswith("LLM_TTY_TELL_URL must be a full URL"):
+        return "配置错误: LLM_TTY_TELL_URL 必须是完整 URL，例如 `http://127.0.0.1:9595`。"
+    if "LLM_TTY_TELL_URL must include" in message:
+        return "配置错误: LLM_TTY_TELL_URL 必须显式包含端口，例如 `http://127.0.0.1:9595`。"
+    if message.startswith("LLM_TTY_TELL_URL port must be"):
+        return "配置错误: LLM_TTY_TELL_URL 的端口必须在 1-65535 之间。"
+    if message == "LLM_API_KEY is required":
+        return "配置缺失: 请设置 LLM_API_KEY。"
+    if message == "LLM_MODEL is required":
+        return "配置缺失: 请设置 LLM_MODEL。"
+    return message
+
+
+def cli_main() -> int:
+    try:
+        return main()
+    except KeyboardInterrupt:
         return 130
-        
-    thread.join()
-    
-    if result.error:
-        raise result.error
-    return result.exit_code
+    except (RuntimeError, LLMError, subprocess.CalledProcessError) as exc:
+        print(_friendly_error_message(exc), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli_main())

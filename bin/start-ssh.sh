@@ -1,16 +1,67 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Single-script SSH launcher:
 # - interactive password / host-key confirmation happens inside this ssh process
-# - after login, it exports LLM_TTY_TELL_URL remotely and execs the final program
+# - after login, it exports LLM_TTY_TELL_URL, installs a tell helper remotely, and execs the final program
 host="${1:-localhost}"
 tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
+tell_helper="$(<"$SCRIPT_DIR/tell")"
+ssh_reverse_args=()
+
+if readarray -t tell_transport < <(python3 - "$tell_url" <<'PY'
+import sys
+from urllib.parse import urlparse, urlunparse
+
+url = sys.argv[1]
+parsed = urlparse(url)
+host = parsed.hostname
+port = parsed.port
+if host not in {"127.0.0.1", "localhost", "0.0.0.0"} or port is None:
+    print(url)
+    raise SystemExit
+
+userinfo = ""
+if parsed.username is not None:
+    userinfo = parsed.username
+    if parsed.password is not None:
+        userinfo += f":{parsed.password}"
+    userinfo += "@"
+
+remote_netloc = f"{userinfo}127.0.0.1:{port}"
+print(urlunparse(parsed._replace(netloc=remote_netloc)))
+print(f"127.0.0.1:{port}:127.0.0.1:{port}")
+PY
+); then
+  if [[ "${#tell_transport[@]}" -gt 0 ]]; then
+    tell_url="${tell_transport[0]}"
+  fi
+  if [[ "${#tell_transport[@]}" -gt 1 ]]; then
+    ssh_reverse_args=(-o ExitOnForwardFailure=yes -R "${tell_transport[1]}")
+  fi
+fi
+
+if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
+  cat <<'EOF'
+{"display_name":"ssh","prompt_text":"当前执行环境由 SSH launcher 建立。llm-tty 核心只提供稳定的带外信道坐标；launcher 已在远端 shell 中注入 tell 命令，如需交还控制权、确认目标或等待用户回复，请直接使用 tell 命令。","interactive_startup":true,"tell_server_host":"0.0.0.0","ready_command":"tell \"环境已就绪，等待指令\""}
+EOF
+  exit 0
+fi
 
 remote_script=""
-printf -v remote_script '%sexport LLM_TTY_TELL_URL=%q; ' "$remote_script" "$tell_url"
-remote_script+="exec /bin/bash -i"
+printf -v remote_script '%sexport LLM_TTY_TELL_URL=%q\n' "$remote_script" "$tell_url"
+remote_script+=$'helper_dir="${TMPDIR:-/tmp}/llm-tty-bin.$$"\n'
+remote_script+=$'mkdir -p "$helper_dir"\n'
+remote_script+=$'helper_path="$helper_dir/tell"\n'
+remote_script+='cat >"$helper_path" <<'\''__LLM_TTY_TELL__'\'''
+remote_script+=$'\n'
+remote_script+="$tell_helper"$'\n'
+remote_script+=$'__LLM_TTY_TELL__\n'
+remote_script+=$'chmod +x "$helper_path"\n'
+remote_script+=$'export PATH="$helper_dir:$PATH"\n'
+remote_script+=$'exec /bin/bash -i'
 
 printf -v remote_command '/bin/bash -lc %q' "$remote_script"
 
-exec ssh -tt "$host" "$remote_command"
+exec ssh -tt "${ssh_reverse_args[@]}" "$host" "$remote_command"
