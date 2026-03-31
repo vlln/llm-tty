@@ -20,7 +20,7 @@
 
 首次运行前，请先按官方 SWE-bench 安装方式安装 `swebench`。
 
-如果当前 Python 环境里没有官方 `swebench`，`prepare_instance.py`、`run_pipeline.py`、`official_eval.py` 会直接报错并停止。
+如果当前 Python 环境里没有官方 `swebench`，相关命令会自然报错并停止。
 
 如果你希望直接一条命令跑完整流程：
 

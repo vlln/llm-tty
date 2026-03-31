@@ -9,8 +9,6 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from swebench_harness.bootstrap import ensure_swebench_installed
 from swebench_harness.prepare_instance import DATASET_SERVER, ROWS_PAGE_SIZE, fetch_json
 
 
@@ -134,7 +132,6 @@ def read_manifest(paths: dict[str, Path]) -> dict[str, object]:
 
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
-    ensure_swebench_installed(PROJECT_ROOT)
     args = parse_args()
     if args.list_instances:
         return print_instance_list(dataset_name=args.dataset_name, split=args.split, limit=args.limit)

@@ -14,8 +14,6 @@ from urllib.error import HTTPError
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from swebench_harness.bootstrap import ensure_swebench_installed
-
 DATASET_SERVER = "https://datasets-server.huggingface.co"
 ROWS_PAGE_SIZE = 100
 MAX_FETCH_RETRIES = 3
@@ -125,7 +123,6 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    ensure_swebench_installed(PROJECT_ROOT)
     args = parse_args()
     output_dir = Path(args.output_dir).resolve()
     instance = fetch_instance(dataset_name=args.dataset_name, split=args.split, instance_id=args.instance_id)
