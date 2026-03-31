@@ -14,7 +14,7 @@ tell_helper="$(<"$SCRIPT_DIR/tell")"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<'EOF'
-{"display_name":"docker","prompt_text":"当前执行环境由 Docker launcher 建立。llm-tty 核心只提供稳定的带外信道坐标；launcher 已在容器 shell 中注入 tell 命令，如需交还控制权、确认目标或等待用户回复，请直接使用 tell 命令。","interactive_startup":true,"tell_server_host":"0.0.0.0","ready_command":"tell \"环境已就绪，等待指令\""}
+{"display_name":"docker","prompt_text":"The current execution environment was created by the Docker launcher. The llm-tty core only provides stable out-of-band channel coordinates. The launcher has already injected the `tell` command into the container shell. Use it whenever you need to return control, confirm the goal, or wait for user input.","interactive_startup":true,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for instructions.\""}
 EOF
   exit 0
 fi

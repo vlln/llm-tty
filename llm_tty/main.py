@@ -177,10 +177,10 @@ def _friendly_error_message(exc: BaseException) -> str:
         detail = (exc.stderr or exc.stdout or "").strip()
         return f"launcher describe failed: {detail}" if detail else "launcher describe failed"
     msg = str(exc)
-    if msg == "LLM_TTY_TELL_URL is required": return "配置缺失: 请设置 LLM_TTY_TELL_URL，例如 `export LLM_TTY_TELL_URL=http://127.0.0.1:9595`。"
-    if msg.startswith("LLM_TTY_TELL_URL must be a full URL"): return "配置错误: LLM_TTY_TELL_URL 必须是完整 URL，例如 `http://127.0.0.1:9595`。"
-    if "LLM_TTY_TELL_URL must include" in msg: return "配置错误: LLM_TTY_TELL_URL 必须显式包含有效的端口号。"
-    if msg in {"LLM_API_KEY is required", "LLM_MODEL is required"}: return f"配置缺失: 请设置 {msg.split()[0]}。"
+    if msg == "LLM_TTY_TELL_URL is required": return "Missing configuration: set LLM_TTY_TELL_URL, for example `export LLM_TTY_TELL_URL=http://127.0.0.1:9595`."
+    if msg.startswith("LLM_TTY_TELL_URL must be a full URL"): return "Invalid configuration: LLM_TTY_TELL_URL must be a full URL, for example `http://127.0.0.1:9595`."
+    if "LLM_TTY_TELL_URL must include" in msg: return "Invalid configuration: LLM_TTY_TELL_URL must include a valid explicit port."
+    if msg in {"LLM_API_KEY is required", "LLM_MODEL is required"}: return f"Missing configuration: set {msg.split()[0]}."
     return msg
 
 

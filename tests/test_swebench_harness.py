@@ -13,10 +13,10 @@ class SwebenchHarnessTest(unittest.TestCase):
     def test_build_task_prompt_includes_escape_and_problem_statement(self) -> None:
         prompt = build_task_prompt("Fix the failing parser edge case.")
 
-        self.assertIn("立刻调用 escape", prompt)
+        self.assertIn("call escape immediately", prompt)
         self.assertIn("Fix the failing parser edge case.", prompt)
-        self.assertIn("最终答案必须体现在当前仓库工作树里", prompt)
-        self.assertIn("不要输出 markdown", prompt)
+        self.assertIn("final answer must be reflected in the current repository worktree", prompt)
+        self.assertIn("Do not output markdown", prompt)
 
     def test_build_prediction_record_matches_swebench_shape(self) -> None:
         record = build_prediction_record(
@@ -60,7 +60,7 @@ class SwebenchHarnessTest(unittest.TestCase):
         self.assertIn('"display_name":"swebench-docker"', docker_launcher)
         self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', docker_launcher)
         self.assertIn('LLM_TTY_TELL_HELPER_B64', docker_launcher)
-        self.assertIn("不要输出 markdown", system_prompt)
+        self.assertIn("Do not output markdown", system_prompt)
 
 
 if __name__ == "__main__":

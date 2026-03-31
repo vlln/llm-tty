@@ -15,14 +15,14 @@ def build_task_prompt(problem_statement: str) -> str:
         raise ValueError("problem statement is empty")
     return "\n\n".join(
         [
-            "你正在处理一个 SWE-bench 风格的软件修复任务。",
-            "要求：",
-            "- 先检查仓库与问题相关代码，再实施最小必要修改",
-            "- 可以运行与问题直接相关的测试或验证命令",
-            "- 每次回复都只能是直接发给 shell 的裸命令，不要输出 markdown、代码块、解释、`>` 或 `$` 前缀",
-            "- 最终答案必须体现在当前仓库工作树里，不要输出自然语言总结",
-            "- 当你确认修改完成后，立刻调用 escape",
-            "问题描述：",
+            "You are working on a SWE-bench-style software repair task.",
+            "Requirements:",
+            "- Inspect the repository and the relevant code first, then make the smallest necessary change.",
+            "- You may run tests or verification commands that are directly relevant to the issue.",
+            "- Every reply must be a raw shell command only. Do not output markdown, code fences, explanations, or `>` / `$` prefixes.",
+            "- The final answer must be reflected in the current repository worktree. Do not output a natural-language summary.",
+            "- As soon as you are confident the change is complete, call escape immediately.",
+            "Problem statement:",
             statement,
         ]
     )

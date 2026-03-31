@@ -32,10 +32,10 @@ class MainTest(unittest.TestCase):
             },
         )
         self.assertEqual(environment.display_name, "local")
-        self.assertTrue(environment.prompt_text.startswith("当前执行环境是一个交互 shell"))
+        self.assertTrue(environment.prompt_text.startswith("The current execution environment is an interactive shell"))
         self.assertFalse(environment.interactive_startup)
         self.assertEqual(environment.tell_server_host, "127.0.0.1")
-        self.assertEqual(environment.ready_command, 'tell "环境已就绪，等待指令"')
+        self.assertEqual(environment.ready_command, 'tell "Environment is ready. Waiting for instructions."')
 
     @patch.dict(os.environ, {"LLM_TTY_TELL_URL": "http://127.0.0.1:9595"}, clear=False)
     def test_parse_tell_endpoint_reads_port_from_url(self) -> None:

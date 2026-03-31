@@ -1,12 +1,12 @@
 # COMPACT
 
-请把当前会话压缩成后续继续修复该仓库所需的最小事实。
+Compress the current session into the minimum facts needed to continue fixing this repository later.
 
-保留：
-- 问题目标与验收信号
-- 已定位到的根因
-- 已修改的文件与关键改动
-- 已执行的测试与结果
-- 尚未解决的阻塞
+Keep:
+- The task goal and acceptance signal
+- The root cause already identified
+- The files already modified and the key changes
+- The tests already run and their results
+- Any unresolved blockers
 
-不要保留礼貌用语、重复日志或大段终端原文。
+Do not keep polite filler, repeated logs, or long verbatim terminal output.

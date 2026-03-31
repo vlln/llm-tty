@@ -16,7 +16,7 @@ class EnvironmentSpecTest(unittest.TestCase):
             prompt_text="prompt text",
             interactive_startup=False,
             tell_server_host="127.0.0.1",
-            ready_command='tell "环境已就绪，等待指令"',
+            ready_command='tell "Environment is ready. Waiting for instructions."',
         )
 
         self.assertEqual(spec.command, ["/bin/bash", "-lc", "./bin/start-local.sh"])
@@ -32,7 +32,7 @@ class EnvironmentSpecTest(unittest.TestCase):
         self.assertEqual(spec.prompt_text, "prompt text")
         self.assertFalse(spec.interactive_startup)
         self.assertEqual(spec.tell_server_host, "127.0.0.1")
-        self.assertEqual(spec.ready_command, 'tell "环境已就绪，等待指令"')
+        self.assertEqual(spec.ready_command, 'tell "Environment is ready. Waiting for instructions."')
 
 
 if __name__ == "__main__":

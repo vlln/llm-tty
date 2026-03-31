@@ -1,18 +1,18 @@
 # COMPACT
 
-请将以下终端交互历史压缩为简明摘要。
+Compress the following terminal interaction history into a concise summary.
 
-保留：
+Keep:
 
-- 当前任务目标
-- 已完成的关键步骤
-- 当前已知失败点或异常
-- 对后续步骤有影响的环境事实
-- 明确的下一步待办
+- The current task goal
+- The key completed steps
+- The currently known failure points or anomalies
+- Environment facts that affect the next steps
+- The explicit next to-do item
 
-要求：
+Requirements:
 
-- 用简洁中文
-- 不要丢失命令执行结果中的关键结论
-- 不要虚构未发生的行为
-- 输出纯文本摘要，不要 Markdown 代码块
+- Use concise English
+- Do not lose key conclusions from command results
+- Do not invent actions that did not happen
+- Output plain text only, without Markdown code blocks
