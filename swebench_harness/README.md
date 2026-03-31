@@ -13,9 +13,29 @@
 - `prepare_instance.py`: 从官方数据接口准备严格的 agent 初始状态，只给 agent 基线仓库与 problem statement
 - `start-swebench-docker.sh`: Docker 版 launcher，把目标仓库挂载进容器后再启动 shell
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
+- `run_pipeline.py`: 薄总入口，顺序调用 prepare、agent、official eval
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
 
 ## 用法
+
+如果你希望直接一条命令跑完整流程：
+
+```bash
+python3 swebench_harness/run_pipeline.py \
+  --instance-id psf__requests-2317 \
+  --work-dir /tmp/psf__requests-2317 \
+  --image python:3.10-slim \
+  --run-id llm-tty-psf-2317 \
+  --namespace none
+```
+
+这个总入口只做三步串联：
+
+- `prepare_instance.py`
+- `run_instance.py`
+- `official_eval.py`
+
+如果只想跑到 patch 导出为止，可以加 `--skip-eval`。
 
 严格模式下，先准备实例：
 

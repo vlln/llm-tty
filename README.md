@@ -273,6 +273,7 @@ llm_tty/
 - Docker launcher `start-swebench-docker.sh`
 - 实例准备脚本 `prepare_instance.py`
 - 单实例运行脚本 `run_instance.py`
+- 总入口脚本 `run_pipeline.py`
 - 官方评测转调脚本 `official_eval.py`
 
 它的职责是：
