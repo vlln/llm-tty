@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,19 +12,34 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--instance-id", required=True, help="SWE-bench instance id.")
     parser.add_argument("--work-dir", help="Working directory for prepared repo, exported patch, and predictions. Defaults to /tmp/<instance_id>.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
-    parser.add_argument("--split", default="test", help="Dataset split.")
     parser.add_argument("--image", default="python:3.10-slim", help="Docker image used as the agent runtime environment.")
     parser.add_argument("--model-name", help="Optional model_name_or_path override written into predictions.")
     parser.add_argument("--run-id", help="Official SWE-bench evaluation run id. Defaults to llm-tty-<instance_id>.")
     parser.add_argument("--max-workers", default="1", help="Value forwarded to the official harness.")
     parser.add_argument("--timeout", help="Optional per-instance timeout in seconds for the official harness.")
-    parser.add_argument("--namespace", help='Optional image namespace. Use "none" to disable remote namespace pulls.')
-    parser.add_argument("--report-dir", help="Optional report directory forwarded to the official harness.")
-    parser.add_argument("--cache-level", choices=("none", "base", "env", "instance"), help="Optional cache policy forwarded to the official harness.")
-    parser.add_argument("--clean", choices=("true", "false"), help="Optional clean flag forwarded to the official harness.")
-    parser.add_argument("--force-rebuild", choices=("true", "false"), help="Optional force rebuild flag forwarded to the official harness.")
+    parser.add_argument("--eval-mode", choices=("remote", "local-build"), default="remote", help='Official eval mode. "local-build" maps to "--namespace none".')
+    parser.add_argument("--official-arg", action="append", default=[], help="Extra raw argument token forwarded to official_eval.py. Repeat as needed.")
     parser.add_argument("--skip-eval", action="store_true", help="Only prepare the instance and run the agent; do not invoke the official harness.")
     return parser.parse_args()
+
+
+def load_dotenv(dotenv_path: Path) -> None:
+    if not dotenv_path.exists():
+        return
+    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or key in os.environ:
+            continue
+        os.environ[key] = value
 
 
 def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
@@ -46,8 +62,6 @@ def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> l
         args.instance_id,
         "--dataset-name",
         args.dataset_name,
-        "--split",
-        args.split,
         "--output-dir",
         str(paths["work_dir"]),
     ]
@@ -94,8 +108,6 @@ def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]
         "swebench_harness/official_eval.py",
         "--dataset-name",
         args.dataset_name,
-        "--split",
-        args.split,
         "--predictions-path",
         str(paths["predictions_jsonl"]),
         "--run-id",
@@ -107,16 +119,9 @@ def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]
     ]
     if args.timeout:
         command.extend(["--timeout", str(args.timeout)])
-    if args.namespace:
-        command.extend(["--namespace", str(args.namespace)])
-    if args.report_dir:
-        command.extend(["--report-dir", str(args.report_dir)])
-    if args.cache_level:
-        command.extend(["--cache-level", args.cache_level])
-    if args.clean:
-        command.extend(["--clean", args.clean])
-    if args.force_rebuild:
-        command.extend(["--force-rebuild", args.force_rebuild])
+    if args.eval_mode == "local-build":
+        command.extend(["--namespace", "none"])
+    command.extend(args.official_arg)
     return command
 
 
@@ -125,6 +130,7 @@ def run_command(command: list[str]) -> int:
 
 
 def main() -> int:
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     args = parse_args()
     paths = build_paths(args.instance_id, args.work_dir)
 

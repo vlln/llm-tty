@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from swebench_harness.run_pipeline import (
     build_paths,
     build_prepare_command,
     build_run_instance_command,
+    load_dotenv,
     main as run_pipeline_main,
 )
 
@@ -26,17 +28,13 @@ class SwebenchPipelineTest(unittest.TestCase):
             instance_id="demo__1",
             work_dir="/tmp/demo",
             dataset_name="princeton-nlp/SWE-bench_Lite",
-            split="test",
             image="python:3.10-slim",
             model_name="demo-model",
             run_id="demo-run",
             max_workers="1",
             timeout="900",
-            namespace="none",
-            report_dir="/tmp/reports",
-            cache_level="env",
-            clean="false",
-            force_rebuild="true",
+            eval_mode="local-build",
+            official_arg=["--report-dir", "/tmp/reports"],
             skip_eval=False,
         )
         paths = build_paths(args.instance_id, args.work_dir)
@@ -71,6 +69,15 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(run_command.call_count, 3)
+
+    def test_load_dotenv_does_not_override_existing_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dotenv = Path(tmpdir) / ".env"
+            dotenv.write_text("export TEST_KEEP=from_file\nexport TEST_NEW=from_file\n", encoding="utf-8")
+            with patch.dict(os.environ, {"TEST_KEEP": "existing"}, clear=False):
+                load_dotenv(dotenv)
+                self.assertEqual(os.environ["TEST_KEEP"], "existing")
+                self.assertEqual(os.environ["TEST_NEW"], "from_file")
 
 
 if __name__ == "__main__":

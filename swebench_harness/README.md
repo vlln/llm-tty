@@ -26,7 +26,7 @@ python3 swebench_harness/run_pipeline.py \
   --work-dir /tmp/psf__requests-2317 \
   --image python:3.10-slim \
   --run-id llm-tty-psf-2317 \
-  --namespace none
+  --eval-mode local-build
 ```
 
 这个总入口只做三步串联：
@@ -35,7 +35,19 @@ python3 swebench_harness/run_pipeline.py \
 - `run_instance.py`
 - `official_eval.py`
 
+默认会自动读取仓库根目录的 `.env`。
+
+常用参数只保留少量高频项：
+
+- `--instance-id`
+- `--work-dir`
+- `--image`
+- `--run-id`
+- `--eval-mode remote|local-build`
+- `--skip-eval`
+
 如果只想跑到 patch 导出为止，可以加 `--skip-eval`。
+如果必须传递更底层的官方参数，可以重复使用 `--official-arg`。
 
 严格模式下，先准备实例：
 
