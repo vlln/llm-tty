@@ -26,6 +26,7 @@ python3 swebench_harness/prepare_instance.py \
 这个步骤会：
 
 - clone 仓库到 `base_commit`
+- 通过官方数据接口分页查找指定 `instance_id`
 - 写出 `problem_statement.txt`
 - 写出仅供 agent 使用的 `agent_input.json`
 - 另外保存 `eval_metadata.json`，供后续评测使用，但不应喂给 agent
@@ -62,6 +63,17 @@ python3 swebench_harness/official_eval.py \
   --predictions-path /tmp/predictions.jsonl \
   --run-id strict-eval-1 \
   --instance-id django__django-10914
+```
+
+如果默认官方镜像拉取受到限流，可以切本地构建路径：
+
+```bash
+python3 swebench_harness/official_eval.py \
+  --dataset-name princeton-nlp/SWE-bench_Lite \
+  --predictions-path /tmp/predictions.jsonl \
+  --run-id strict-eval-local-build \
+  --instance-id django__django-10914 \
+  --namespace none
 ```
 
 注意：

@@ -4,8 +4,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from swebench_harness.prepare_instance import dataset_alias, write_agent_inputs
+from swebench_harness.prepare_instance import dataset_alias, fetch_instance, write_agent_inputs
 
 
 class SwebenchPrepareTest(unittest.TestCase):
@@ -34,6 +35,24 @@ class SwebenchPrepareTest(unittest.TestCase):
         self.assertIn("test_patch", eval_meta)
         self.assertNotIn("test_patch", agent)
         self.assertEqual(problem_text, "Fix the bug.\n")
+
+    def test_fetch_instance_scans_paginated_rows(self) -> None:
+        pages = [
+            {"rows": [{"row": {"instance_id": f"demo__{index}"}} for index in range(100)]},
+            {"rows": [{"row": {"instance_id": "target__3", "repo": "demo/repo"}}]},
+        ]
+
+        with patch("swebench_harness.prepare_instance.fetch_json", side_effect=pages) as mock_fetch:
+            record = fetch_instance(
+                dataset_name="princeton-nlp/SWE-bench_Lite",
+                split="test",
+                instance_id="target__3",
+            )
+
+        self.assertEqual(record["instance_id"], "target__3")
+        self.assertEqual(mock_fetch.call_count, 2)
+        self.assertIn("offset=0", mock_fetch.call_args_list[0].args[0])
+        self.assertIn("offset=100", mock_fetch.call_args_list[1].args[0])
 
 
 if __name__ == "__main__":

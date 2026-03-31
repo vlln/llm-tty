@@ -4,32 +4,64 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import time
 import urllib.parse
 import urllib.request
+from urllib.error import HTTPError
 
 
 DATASET_SERVER = "https://datasets-server.huggingface.co"
+ROWS_PAGE_SIZE = 100
+MAX_FETCH_RETRIES = 3
 
 
 def dataset_alias(dataset_name: str) -> str:
     return dataset_name.split("/")[-1].replace("-", "_")
 
 
+def fetch_json(url: str) -> dict[str, object]:
+    last_error: HTTPError | None = None
+    for attempt in range(MAX_FETCH_RETRIES):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                data = json.load(response)
+            if not isinstance(data, dict):
+                raise ValueError("dataset server returned a non-object payload")
+            return data
+        except HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == MAX_FETCH_RETRIES - 1:
+                raise
+            last_error = exc
+            time.sleep(1.5 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("unreachable")
+
+
 def fetch_instance(*, dataset_name: str, split: str, instance_id: str) -> dict[str, object]:
-    query = urllib.parse.urlencode(
-        {
-            "dataset": dataset_name,
-            "config": "default",
-            "split": split,
-        }
-    )
-    url = f"{DATASET_SERVER}/first-rows?{query}"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        data = json.load(response)
-    for row in data.get("rows", []):
-        record = row.get("row", {})
-        if isinstance(record, dict) and record.get("instance_id") == instance_id:
-            return record
+    offset = 0
+    while True:
+        query = urllib.parse.urlencode(
+            {
+                "dataset": dataset_name,
+                "config": "default",
+                "split": split,
+                "offset": offset,
+                "length": ROWS_PAGE_SIZE,
+            }
+        )
+        url = f"{DATASET_SERVER}/rows?{query}"
+        data = fetch_json(url)
+        rows = data.get("rows", [])
+        if not isinstance(rows, list) or not rows:
+            break
+        for row in rows:
+            record = row.get("row", {})
+            if isinstance(record, dict) and record.get("instance_id") == instance_id:
+                return record
+        if len(rows) < ROWS_PAGE_SIZE:
+            break
+        offset += ROWS_PAGE_SIZE
     raise ValueError(f"instance {instance_id!r} not found in {dataset_name}:{split}")
 
 
