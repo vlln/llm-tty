@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from swebench_harness.prepare_instance import dataset_alias, fetch_instance, write_agent_inputs
+from swebench_harness.prepare_instance import clone_repo, dataset_alias, fetch_instance, repo_cache_dir, write_agent_inputs
 
 
 class SwebenchPrepareTest(unittest.TestCase):
@@ -53,6 +53,25 @@ class SwebenchPrepareTest(unittest.TestCase):
         self.assertEqual(mock_fetch.call_count, 2)
         self.assertIn("offset=0", mock_fetch.call_args_list[0].args[0])
         self.assertIn("offset=100", mock_fetch.call_args_list[1].args[0])
+
+    def test_repo_cache_dir_normalizes_repo_name(self) -> None:
+        cache_dir = repo_cache_dir("psf/requests")
+        self.assertTrue(str(cache_dir).endswith("swebench_harness/cache/repos/psf__requests.git"))
+
+    def test_clone_repo_uses_local_cache_when_provided(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = Path(tmpdir) / "repo"
+            cache_dir = Path(tmpdir) / "cache.git"
+            with patch("swebench_harness.prepare_instance.ensure_repo_cache") as ensure_cache, patch(
+                "swebench_harness.prepare_instance.subprocess.run"
+            ) as run:
+                clone_repo(repo="psf/requests", base_commit="abc123", repo_dir=repo_dir, cache_dir=cache_dir)
+
+        ensure_cache.assert_called_once_with(repo="psf/requests", cache_dir=cache_dir)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands[0], ["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)])
+        self.assertEqual(commands[1], ["git", "-C", str(repo_dir), "remote", "set-url", "origin", "https://github.com/psf/requests.git"])
+        self.assertEqual(commands[2], ["git", "-C", str(repo_dir), "checkout", "-q", "abc123"])
 
 
 if __name__ == "__main__":

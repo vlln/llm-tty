@@ -37,6 +37,7 @@ python3 swebench_harness/run_pipeline.py \
 默认会自动读取仓库根目录的 `.env`。
 默认工作目录是 `swebench_harness/runs/<instance_id>`。
 官方 eval 也会在这个工作目录下生成 `logs/` 和 summary JSON，便于统一管理。
+仓库基线镜像会缓存在 `swebench_harness/cache/repos/`，同一个上游仓库重复跑时会直接复用这个本地 mirror。
 
 如果你不知道有哪些真实实例，可以先列出：
 
@@ -71,7 +72,7 @@ python3 swebench_harness/prepare_instance.py \
 
 这个步骤会：
 
-- clone 仓库到 `base_commit`
+- 先更新或创建本地 repo mirror，再从 mirror 派生这次运行的可写工作副本
 - 通过官方数据接口分页查找指定 `instance_id`
 - 写出 `problem_statement.txt`
 - 写出仅供 agent 使用的 `agent_input.json`
@@ -126,3 +127,4 @@ python3 swebench_harness/official_eval.py \
 
 - `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
 - `official_eval.py` 依赖官方 `swebench` Python 包；本仓库不复制官方判分逻辑，也不改官方缓存/拉取策略
+- `swebench_harness/cache/repos/` 是静态 repo mirror cache；`swebench_harness/runs/` 是每次运行的动态可写工作区

@@ -17,6 +17,8 @@ if __package__ in {None, ""}:
 DATASET_SERVER = "https://datasets-server.huggingface.co"
 ROWS_PAGE_SIZE = 100
 MAX_FETCH_RETRIES = 3
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CACHE_ROOT = PROJECT_ROOT / "swebench_harness" / "cache" / "repos"
 
 
 def dataset_alias(dataset_name: str) -> str:
@@ -69,14 +71,45 @@ def fetch_instance(*, dataset_name: str, split: str, instance_id: str) -> dict[s
     raise ValueError(f"instance {instance_id!r} not found in {dataset_name}:{split}")
 
 
-def clone_repo(*, repo: str, base_commit: str, repo_dir: Path) -> None:
-    repo_dir.parent.mkdir(parents=True, exist_ok=True)
+def repo_cache_dir(repo: str) -> Path:
+    return CACHE_ROOT / f"{repo.replace('/', '__')}.git"
+
+
+def ensure_repo_cache(*, repo: str, cache_dir: Path) -> None:
+    cache_dir.parent.mkdir(parents=True, exist_ok=True)
+    repo_url = f"https://github.com/{repo}.git"
+    if cache_dir.exists():
+        subprocess.run(["git", "-C", str(cache_dir), "remote", "update", "--prune"], check=True)
+        return
     subprocess.run(
-        ["git", "clone", "--filter=blob:none", f"https://github.com/{repo}.git", str(repo_dir)],
+        ["git", "clone", "--mirror", repo_url, str(cache_dir)],
         check=True,
         text=True,
         capture_output=True,
     )
+
+
+def clone_repo(*, repo: str, base_commit: str, repo_dir: Path, cache_dir: Path | None = None) -> None:
+    repo_dir.parent.mkdir(parents=True, exist_ok=True)
+    if cache_dir is not None:
+        ensure_repo_cache(repo=repo, cache_dir=cache_dir)
+        subprocess.run(
+            ["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)],
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(repo_dir), "remote", "set-url", "origin", f"https://github.com/{repo}.git"],
+            check=True,
+        )
+    else:
+        subprocess.run(
+            ["git", "clone", "--filter=blob:none", f"https://github.com/{repo}.git", str(repo_dir)],
+            check=True,
+            text=True,
+            capture_output=True,
+        )
     subprocess.run(["git", "-C", str(repo_dir), "checkout", "-q", base_commit], check=True)
 
 
@@ -119,7 +152,12 @@ def main() -> int:
     repo_dir = output_dir / "repo"
     if repo_dir.exists():
         raise SystemExit(f"output repo already exists: {repo_dir}")
-    clone_repo(repo=str(instance["repo"]), base_commit=str(instance["base_commit"]), repo_dir=repo_dir)
+    clone_repo(
+        repo=str(instance["repo"]),
+        base_commit=str(instance["base_commit"]),
+        repo_dir=repo_dir,
+        cache_dir=repo_cache_dir(str(instance["repo"])),
+    )
     write_agent_inputs(instance=instance, output_dir=output_dir)
     manifest_record = {
         "instance_id": str(instance["instance_id"]),
