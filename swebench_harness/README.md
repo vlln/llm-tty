@@ -23,7 +23,6 @@
 ```bash
 python3 swebench_harness/run_pipeline.py \
   --instance-id psf__requests-2317 \
-  --work-dir /tmp/psf__requests-2317 \
   --image python:3.10-slim \
   --run-id llm-tty-psf-2317 \
   --eval-mode local-build
@@ -36,11 +35,24 @@ python3 swebench_harness/run_pipeline.py \
 - `official_eval.py`
 
 默认会自动读取仓库根目录的 `.env`。
+默认工作目录是 `swebench_harness/runs/<instance_id>`。
+官方 eval 也会在这个工作目录下生成 `logs/` 和 summary JSON，便于统一管理。
+
+如果你不知道有哪些真实实例，可以先列出：
+
+```bash
+python3 swebench_harness/run_pipeline.py --list-instances
+```
+
+如需查看更多条目：
+
+```bash
+python3 swebench_harness/run_pipeline.py --list-instances --limit 200
+```
 
 常用参数只保留少量高频项：
 
 - `--instance-id`
-- `--work-dir`
 - `--image`
 - `--run-id`
 - `--eval-mode remote|local-build`

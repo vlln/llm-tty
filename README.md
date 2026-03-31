@@ -284,4 +284,4 @@ llm_tty/
 - 在模型调用 `escape` 后导出 `git diff`
 - 将导出的 patch 直接交给官方 SWE-bench harness
 
-这个目录现在只保留容器化 agent 路径，并直接对接官方 SWE-bench 评测，不再提供本地批量调度层。
+现在也提供一个简化总入口 `run_pipeline.py`，用于列出实例或串联单实例的 prepare -> agent -> official eval。

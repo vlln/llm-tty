@@ -13,6 +13,7 @@ from swebench_harness.run_pipeline import (
     build_prepare_command,
     build_run_instance_command,
     load_dotenv,
+    print_instance_list,
     main as run_pipeline_main,
 )
 
@@ -20,14 +21,16 @@ from swebench_harness.run_pipeline import (
 class SwebenchPipelineTest(unittest.TestCase):
     def test_build_paths_defaults_to_tmp_instance_dir(self) -> None:
         paths = build_paths("demo__1", None)
-        self.assertEqual(paths["work_dir"], Path("/tmp/demo__1"))
-        self.assertEqual(paths["prediction"], Path("/tmp/demo__1/prediction.json"))
+        self.assertEqual(paths["work_dir"], Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1"))
+        self.assertEqual(paths["prediction"], Path("/home/vlln/Project/llm-tty/swebench_harness/runs/demo__1/prediction.json"))
 
     def test_build_commands_include_expected_arguments(self) -> None:
         args = argparse.Namespace(
             instance_id="demo__1",
             work_dir="/tmp/demo",
             dataset_name="princeton-nlp/SWE-bench_Lite",
+            split="test",
+            limit=50,
             image="python:3.10-slim",
             model_name="demo-model",
             run_id="demo-run",
@@ -51,6 +54,8 @@ class SwebenchPipelineTest(unittest.TestCase):
         self.assertIn("none", official)
         self.assertIn("--report-dir", official)
         self.assertIn("/tmp/reports", official)
+        self.assertIn("--split", official)
+        self.assertIn("test", official)
 
     def test_main_runs_prepare_agent_and_jsonl_when_skip_eval(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -78,6 +83,22 @@ class SwebenchPipelineTest(unittest.TestCase):
                 load_dotenv(dotenv)
                 self.assertEqual(os.environ["TEST_KEEP"], "existing")
                 self.assertEqual(os.environ["TEST_NEW"], "from_file")
+
+    def test_print_instance_list_uses_first_problem_line(self) -> None:
+        rows = iter(
+            [
+                {
+                    "instance_id": "demo__1",
+                    "repo": "demo/repo",
+                    "problem_statement": "First line\nSecond line",
+                }
+            ]
+        )
+        with patch("swebench_harness.run_pipeline.iter_instances", return_value=rows), patch("builtins.print") as mock_print:
+            exit_code = print_instance_list(dataset_name="demo", split="test", limit=10)
+
+        self.assertEqual(exit_code, 0)
+        mock_print.assert_called_once_with("demo__1\tdemo/repo\tFirst line")
 
 
 if __name__ == "__main__":
