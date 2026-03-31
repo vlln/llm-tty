@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def build_task_prompt(problem_statement: str) -> str:
+    statement = problem_statement.strip()
+    if not statement:
+        raise ValueError("problem statement is empty")
+    return "\n\n".join(
+        [
+            "你正在处理一个 SWE-bench 风格的软件修复任务。",
+            "要求：",
+            "- 先检查仓库与问题相关代码，再实施最小必要修改",
+            "- 可以运行与问题直接相关的测试或验证命令",
+            "- 最终答案必须体现在当前仓库工作树里，不要输出自然语言总结",
+            "- 当你确认修改完成后，立刻调用 escape",
+            "问题描述：",
+            statement,
+        ]
+    )
+
+
+def git_diff(repo_path: Path) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "diff", "--binary"],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    return result.stdout
+
+
+def build_prediction_record(*, instance_id: str, model_name_or_path: str, patch: str) -> dict[str, str]:
+    return {
+        "instance_id": instance_id,
+        "model_name_or_path": model_name_or_path,
+        "model_patch": patch,
+    }
+
+
+def run_llm_tty(
+    *,
+    repo_path: Path,
+    prompt: str,
+    llm_tty_root: Path,
+    launcher_path: Path,
+    system_path: Path,
+    compact_path: Path,
+) -> int:
+    command = [
+        sys.executable,
+        "-m",
+        "llm_tty.main",
+        "--launcher",
+        f"{shlex.quote(str(launcher_path))} {shlex.quote(str(repo_path))}",
+        "--system-file",
+        str(system_path),
+        "--compact-file",
+        str(compact_path),
+        "-p",
+        prompt,
+    ]
+    process = subprocess.run(command, cwd=llm_tty_root)
+    return process.returncode
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run one SWE-bench style task with llm-tty and export the resulting patch.")
+    parser.add_argument("--repo", required=True, help="Path to the isolated task repository.")
+    parser.add_argument("--problem-statement-file", required=True, help="Text file containing the task issue/problem statement.")
+    parser.add_argument("--patch-output", required=True, help="Path to write the exported patch.")
+    parser.add_argument("--instance-id", help="Optional SWE-bench instance id.")
+    parser.add_argument("--predictions-output", help="Optional path to write one SWE-bench predictions JSON record.")
+    parser.add_argument("--model-name", default=os.environ.get("LLM_MODEL", "llm-tty"), help="Value written into model_name_or_path when predictions are exported.")
+    parser.add_argument("--llm-tty-root", default=str(Path(__file__).resolve().parent.parent), help="Path to the llm-tty project root.")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    llm_tty_root = Path(args.llm_tty_root).resolve()
+    repo_path = Path(args.repo).resolve()
+    problem_statement = Path(args.problem_statement_file).read_text(encoding="utf-8")
+    patch_output = Path(args.patch_output).resolve()
+
+    launcher_path = llm_tty_root / "swebench_harness" / "start-swebench.sh"
+    system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"
+    compact_path = llm_tty_root / "swebench_harness" / "COMPACT.md"
+
+    return_code = run_llm_tty(
+        repo_path=repo_path,
+        prompt=build_task_prompt(problem_statement),
+        llm_tty_root=llm_tty_root,
+        launcher_path=launcher_path,
+        system_path=system_path,
+        compact_path=compact_path,
+    )
+    if return_code != 0:
+        return return_code
+
+    patch = git_diff(repo_path)
+    patch_output.parent.mkdir(parents=True, exist_ok=True)
+    patch_output.write_text(patch, encoding="utf-8")
+
+    if args.predictions_output:
+        if not args.instance_id:
+            raise SystemExit("--instance-id is required when --predictions-output is set")
+        record = build_prediction_record(
+            instance_id=args.instance_id,
+            model_name_or_path=args.model_name,
+            patch=patch,
+        )
+        predictions_output = Path(args.predictions_output).resolve()
+        predictions_output.parent.mkdir(parents=True, exist_ok=True)
+        predictions_output.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

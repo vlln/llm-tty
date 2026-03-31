@@ -152,6 +152,15 @@ python3 -m llm_tty.main -p "检查当前仓库，然后运行测试"
 - 前台程序的 `tty.output` 会直接打印到 stdout
 - 一旦环境内部触发 `tell`，当前会话就会结束并退出
 
+如果需要为某个特定场景覆盖默认提示文件，也可以显式指定：
+
+```bash
+python3 -m llm_tty.main \
+  --system-file /path/to/SYSTEM.md \
+  --compact-file /path/to/COMPACT.md \
+  -p "检查当前仓库，然后运行测试"
+```
+
 `llm-tty` 只向启动脚本注入最小信道环境变量：
 
 - `LLM_TTY_TELL_URL`
@@ -253,3 +262,21 @@ llm_tty/
 - 设计草案：[docs/technical-context/design](/home/vlln/Project/llm-tty/docs/technical-context/design)
 - 架构决策：[docs/technical-context/adr](/home/vlln/Project/llm-tty/docs/technical-context/adr)
 - 开发记录：[docs/technical-context/devlog](/home/vlln/Project/llm-tty/docs/technical-context/devlog)
+
+## SWE-bench 适配
+
+仓库内置了一个独立的 [swebench_harness](/home/vlln/Project/llm-tty/swebench_harness) 目录，用于把 `llm-tty` 作为 headless agent runner 挂到 SWE-bench 风格任务上。
+
+这个适配层包含：
+
+- 独立的 `SYSTEM.md` / `COMPACT.md`
+- 专用 launcher `start-swebench.sh`
+- 单实例运行脚本 `run_instance.py`
+
+它的职责是：
+
+- 在隔离仓库中启动 `llm-tty -p`
+- 约束模型通过修改工作树来给出答案
+- 在模型调用 `escape` 后导出 `git diff`
+
+更外层的批量调度、容器编排、超时控制和官方 SWE-bench harness 对接，仍然建议由独立脚本完成。

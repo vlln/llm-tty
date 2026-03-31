@@ -107,6 +107,8 @@ def main() -> int:
         description="llm-tty - starts an interactive session by default",
     )
     parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
+    parser.add_argument("--system-file", help="Override the system prompt file path.")
+    parser.add_argument("--compact-file", help="Override the compact prompt file path.")
     parser.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
     parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
     args = parser.parse_args()
@@ -124,6 +126,8 @@ def main() -> int:
         project_root=project_root,
         session_store=session_store,
         control_socket_path=control_socket_path,
+        system_prompt_path=(Path(args.system_file).resolve() if args.system_file else None),
+        compact_prompt_path=(Path(args.compact_file).resolve() if args.compact_file else None),
     )
     control_client = TurnControlClient(control_socket_path)
     stop_on_tell = threading.Event()

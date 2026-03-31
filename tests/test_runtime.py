@@ -109,6 +109,43 @@ class RuntimeTest(unittest.TestCase):
             },
         )
 
+    def test_create_session_runtime_supports_override_prompt_files(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            prompt_text="launcher prompt",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            system_path = Path(tmpdir) / "SYSTEM.md"
+            compact_path = Path(tmpdir) / "COMPACT.md"
+            system_path.write_text("custom system", encoding="utf-8")
+            compact_path.write_text("custom compact", encoding="utf-8")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                    system_prompt_path=system_path,
+                    compact_prompt_path=compact_path,
+                )
+                messages = runtime.context.messages()
+                runtime.close()
+
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(messages[0]["content"], "custom system\n\nlauncher prompt")
+
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(

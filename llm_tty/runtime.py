@@ -148,16 +148,20 @@ def create_session_runtime(
     project_root: Path,
     session_store: SessionStore,
     control_socket_path: str,
+    system_prompt_path: Path | None = None,
+    compact_prompt_path: Path | None = None,
 ) -> SessionRuntime:
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
     session_store.append_event("session.started", {"command": environment.command, "environment": environment.display_name})
-    
+
+    system_prompt_file = system_prompt_path or (project_root / "SYSTEM.md")
+    compact_prompt_file = compact_prompt_path or (project_root / "COMPACT.md")
     system_prompt = "\n\n".join([
-        (project_root / "SYSTEM.md").read_text(encoding="utf-8").strip(),
+        system_prompt_file.read_text(encoding="utf-8").strip(),
         environment.prompt_text
     ])
-    compact_prompt = (project_root / "COMPACT.md").read_text(encoding="utf-8").strip()
-    
+    compact_prompt = compact_prompt_file.read_text(encoding="utf-8").strip()
+
     client = LLMClient()
     context = ContextManager(
         summarize_fn=lambda msgs: client.complete([{"role": "system", "content": compact_prompt}, *msgs]),
