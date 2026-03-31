@@ -270,14 +270,15 @@ llm_tty/
 这个适配层包含：
 
 - 独立的 `SYSTEM.md` / `COMPACT.md`
-- 专用 launcher `start-swebench.sh`
+- Docker launcher `start-swebench-docker.sh`
 - 单实例运行脚本 `run_instance.py`
 - 批量运行脚本 `run_manifest.py`
 
 它的职责是：
 
-- 在隔离仓库中启动 `llm-tty -p`
+- 在 Docker 隔离环境中启动 `llm-tty -p`
 - 约束模型通过修改工作树来给出答案
 - 在模型调用 `escape` 后导出 `git diff`
 
+这个目录现在只保留容器化执行路径，不再支持 SWE-bench 场景下的本地 shell launcher。
 更外层的批量调度、容器编排、超时控制和官方 SWE-bench harness 对接，仍然建议由独立脚本完成。

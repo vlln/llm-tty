@@ -3,7 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 from typing import Any
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from swebench_harness.run_instance import build_prediction_record, git_diff, run_llm_tty, build_task_prompt
 
@@ -32,8 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--predictions-jsonl", help="Optional aggregated predictions JSONL output path.")
     parser.add_argument("--model-name", default=None, help="Override model_name_or_path in predictions.")
     parser.add_argument("--llm-tty-root", default=str(Path(__file__).resolve().parent.parent), help="Path to the llm-tty project root.")
-    parser.add_argument("--launcher-path", help="Optional launcher script path for all instances.")
-    parser.add_argument("--launcher-arg", action="append", default=[], help="Additional launcher arg passed after repo path for all instances.")
+    parser.add_argument("--image", default="python:3.10-slim", help="Docker image used as the agent runtime environment.")
     return parser.parse_args()
 
 
@@ -44,11 +47,6 @@ def main() -> int:
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    launcher_path = (
-        Path(args.launcher_path).resolve()
-        if args.launcher_path
-        else (llm_tty_root / "swebench_harness" / "start-swebench.sh")
-    )
     system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"
     compact_path = llm_tty_root / "swebench_harness" / "COMPACT.md"
 
@@ -65,8 +63,7 @@ def main() -> int:
             repo_path=repo_path,
             prompt=prompt,
             llm_tty_root=llm_tty_root,
-            launcher_path=launcher_path,
-            launcher_args=list(args.launcher_arg),
+            image=args.image,
             system_path=system_path,
             compact_path=compact_path,
         )

@@ -59,6 +59,8 @@ class SwebenchBatchTest(unittest.TestCase):
                         str(output_dir),
                         "--predictions-jsonl",
                         str(predictions),
+                        "--image",
+                        "python:3.10-slim",
                     ],
                 ),
             ):
