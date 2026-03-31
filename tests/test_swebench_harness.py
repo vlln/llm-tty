@@ -16,6 +16,7 @@ class SwebenchHarnessTest(unittest.TestCase):
         self.assertIn("立刻调用 escape", prompt)
         self.assertIn("Fix the failing parser edge case.", prompt)
         self.assertIn("最终答案必须体现在当前仓库工作树里", prompt)
+        self.assertIn("不要输出 markdown", prompt)
 
     def test_build_prediction_record_matches_swebench_shape(self) -> None:
         record = build_prediction_record(
@@ -51,6 +52,14 @@ class SwebenchHarnessTest(unittest.TestCase):
 
         self.assertIn("diff --git a/sample.txt b/sample.txt", patch)
         self.assertIn("+after", patch)
+
+    def test_start_swebench_escape_uses_silent_sentinel(self) -> None:
+        launcher = Path("/home/vlln/Project/llm-tty/swebench_harness/start-swebench.sh").read_text(encoding="utf-8")
+        system_prompt = Path("/home/vlln/Project/llm-tty/swebench_harness/SYSTEM.md").read_text(encoding="utf-8")
+
+        self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', launcher)
+        self.assertIn('set +H', launcher)
+        self.assertIn("不要输出 markdown", system_prompt)
 
 
 if __name__ == "__main__":

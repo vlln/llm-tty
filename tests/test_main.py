@@ -79,6 +79,19 @@ class MainTest(unittest.TestCase):
         self.assertEqual(runtime.requested, 0)
 
     @patch("llm_tty.main.os.write")
+    def test_print_mode_tell_handler_can_suppress_specific_messages(self, mock_write) -> None:
+        stop_on_tell = threading.Event()
+        runtime = type("RuntimeStub", (), {"requested": None, "request_stop": lambda self, code=0: setattr(self, "requested", code)})()
+
+        self.assertEqual(
+            _print_mode_tell_handler(stop_on_tell, runtime, suppress_messages={"__LLM_TTY_ESCAPE__"})("__LLM_TTY_ESCAPE__"),
+            "",
+        )
+        mock_write.assert_not_called()
+        self.assertTrue(stop_on_tell.is_set())
+        self.assertEqual(runtime.requested, 0)
+
+    @patch("llm_tty.main.os.write")
     def test_drain_print_events_only_writes_tty_output_and_runtime_error(self, mock_write) -> None:
         event_queue: queue.Queue[dict[str, object]] = queue.Queue()
         event_queue.put({"type": "tty.output", "data": {"raw_text": "hello\n"}})

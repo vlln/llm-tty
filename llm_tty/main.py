@@ -109,6 +109,12 @@ def main() -> int:
     parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
     parser.add_argument("--system-file", help="Override the system prompt file path.")
     parser.add_argument("--compact-file", help="Override the compact prompt file path.")
+    parser.add_argument(
+        "--suppress-print-tell-message",
+        action="append",
+        default=[],
+        help="In print mode, do not echo tell messages that exactly match this value.",
+    )
     parser.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
     parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
     args = parser.parse_args()
@@ -136,7 +142,15 @@ def main() -> int:
         port=tell_port,
         host=environment.tell_server_host,
         control_client=control_client,
-        request_reply=(_print_mode_tell_handler(stop_on_tell, runtime) if args.print_mode else None),
+        request_reply=(
+            _print_mode_tell_handler(
+                stop_on_tell,
+                runtime,
+                suppress_messages={value for value in args.suppress_print_tell_message if value},
+            )
+            if args.print_mode
+            else None
+        ),
     )
     tell_server.start()
 
@@ -225,12 +239,14 @@ def _drain_print_events(stdout_fd: int, event_queue) -> None:
                 os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
 
 
-def _print_mode_tell_handler(stop_on_tell: threading.Event, runtime):
+def _print_mode_tell_handler(stop_on_tell: threading.Event, runtime, suppress_messages: set[str] | None = None):
     stdout_fd = sys.stdout.fileno()
+    suppressed = suppress_messages or set()
 
     def handle(message: str) -> str:
-        payload = message if message.endswith("\n") else f"{message}\n"
-        os.write(stdout_fd, payload.encode("utf-8"))
+        if message not in suppressed:
+            payload = message if message.endswith("\n") else f"{message}\n"
+            os.write(stdout_fd, payload.encode("utf-8"))
         stop_on_tell.set()
         runtime.request_stop(0)
         return ""

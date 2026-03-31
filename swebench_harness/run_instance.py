@@ -19,6 +19,7 @@ def build_task_prompt(problem_statement: str) -> str:
             "要求：",
             "- 先检查仓库与问题相关代码，再实施最小必要修改",
             "- 可以运行与问题直接相关的测试或验证命令",
+            "- 每次回复都只能是直接发给 shell 的裸命令，不要输出 markdown、代码块、解释、`>` 或 `$` 前缀",
             "- 最终答案必须体现在当前仓库工作树里，不要输出自然语言总结",
             "- 当你确认修改完成后，立刻调用 escape",
             "问题描述：",
@@ -64,6 +65,8 @@ def run_llm_tty(
         str(system_path),
         "--compact-file",
         str(compact_path),
+        "--suppress-print-tell-message",
+        "__LLM_TTY_ESCAPE__",
         "-p",
         prompt,
     ]

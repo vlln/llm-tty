@@ -26,6 +26,7 @@ helper_dir="${TMPDIR:-/tmp}/llm-tty-swebench-bin.$$"
 mkdir -p "$helper_dir"
 tell_path="$helper_dir/tell"
 escape_path="$helper_dir/escape"
+bashrc_path="$helper_dir/bashrc"
 
 printf '%s\n' "$tell_helper" >"$tell_path"
 
@@ -34,10 +35,14 @@ cat >"$escape_path" <<'EOF'
 set -eu
 
 if [ "$#" -eq 0 ]; then
-  exec tell "TASK_COMPLETE"
+  exec tell "__LLM_TTY_ESCAPE__"
 fi
 
 exec tell "$*"
+EOF
+
+cat >"$bashrc_path" <<'EOF'
+set +H
 EOF
 
 chmod +x "$tell_path" "$escape_path"
@@ -47,4 +52,8 @@ export LLM_TTY_SWEBENCH_REPO="$repo_path"
 export PATH="$helper_dir:$PATH"
 
 cd "$repo_path"
+if [[ "$(basename "$shell")" == "bash" ]]; then
+  exec "$shell" --rcfile "$bashrc_path" -i
+fi
+
 exec "$shell" -i

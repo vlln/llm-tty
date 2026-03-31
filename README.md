@@ -272,6 +272,7 @@ llm_tty/
 - 独立的 `SYSTEM.md` / `COMPACT.md`
 - 专用 launcher `start-swebench.sh`
 - 单实例运行脚本 `run_instance.py`
+- 批量运行脚本 `run_manifest.py`
 
 它的职责是：
 
