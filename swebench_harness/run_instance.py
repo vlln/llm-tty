@@ -52,6 +52,7 @@ def run_llm_tty(
     prompt: str,
     llm_tty_root: Path,
     launcher_path: Path,
+    launcher_args: list[str],
     system_path: Path,
     compact_path: Path,
 ) -> int:
@@ -60,7 +61,7 @@ def run_llm_tty(
         "-m",
         "llm_tty.main",
         "--launcher",
-        f"{shlex.quote(str(launcher_path))} {shlex.quote(str(repo_path))}",
+        " ".join([shlex.quote(str(launcher_path)), shlex.quote(str(repo_path)), *[shlex.quote(arg) for arg in launcher_args]]),
         "--system-file",
         str(system_path),
         "--compact-file",
@@ -79,6 +80,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo", required=True, help="Path to the isolated task repository.")
     parser.add_argument("--problem-statement-file", required=True, help="Text file containing the task issue/problem statement.")
     parser.add_argument("--patch-output", required=True, help="Path to write the exported patch.")
+    parser.add_argument("--launcher-path", help="Optional launcher script path. Defaults to the local SWE-bench shell launcher.")
+    parser.add_argument("--launcher-arg", action="append", default=[], help="Additional argument passed to the launcher after the repo path.")
     parser.add_argument("--instance-id", help="Optional SWE-bench instance id.")
     parser.add_argument("--predictions-output", help="Optional path to write one SWE-bench predictions JSON record.")
     parser.add_argument("--model-name", default=os.environ.get("LLM_MODEL", "llm-tty"), help="Value written into model_name_or_path when predictions are exported.")
@@ -93,7 +96,11 @@ def main() -> int:
     problem_statement = Path(args.problem_statement_file).read_text(encoding="utf-8")
     patch_output = Path(args.patch_output).resolve()
 
-    launcher_path = llm_tty_root / "swebench_harness" / "start-swebench.sh"
+    launcher_path = (
+        Path(args.launcher_path).resolve()
+        if args.launcher_path
+        else (llm_tty_root / "swebench_harness" / "start-swebench.sh")
+    )
     system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"
     compact_path = llm_tty_root / "swebench_harness" / "COMPACT.md"
 
@@ -102,6 +109,7 @@ def main() -> int:
         prompt=build_task_prompt(problem_statement),
         llm_tty_root=llm_tty_root,
         launcher_path=launcher_path,
+        launcher_args=list(args.launcher_arg),
         system_path=system_path,
         compact_path=compact_path,
     )

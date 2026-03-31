@@ -55,10 +55,14 @@ class SwebenchHarnessTest(unittest.TestCase):
 
     def test_start_swebench_escape_uses_silent_sentinel(self) -> None:
         launcher = Path("/home/vlln/Project/llm-tty/swebench_harness/start-swebench.sh").read_text(encoding="utf-8")
+        docker_launcher = Path("/home/vlln/Project/llm-tty/swebench_harness/start-swebench-docker.sh").read_text(encoding="utf-8")
         system_prompt = Path("/home/vlln/Project/llm-tty/swebench_harness/SYSTEM.md").read_text(encoding="utf-8")
 
         self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', launcher)
         self.assertIn('set +H', launcher)
+        self.assertIn('"display_name":"swebench-docker"', docker_launcher)
+        self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', docker_launcher)
+        self.assertIn('LLM_TTY_TELL_HELPER_B64', docker_launcher)
         self.assertIn("不要输出 markdown", system_prompt)
 
 

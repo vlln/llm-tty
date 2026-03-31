@@ -32,6 +32,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--predictions-jsonl", help="Optional aggregated predictions JSONL output path.")
     parser.add_argument("--model-name", default=None, help="Override model_name_or_path in predictions.")
     parser.add_argument("--llm-tty-root", default=str(Path(__file__).resolve().parent.parent), help="Path to the llm-tty project root.")
+    parser.add_argument("--launcher-path", help="Optional launcher script path for all instances.")
+    parser.add_argument("--launcher-arg", action="append", default=[], help="Additional launcher arg passed after repo path for all instances.")
     return parser.parse_args()
 
 
@@ -42,7 +44,11 @@ def main() -> int:
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    launcher_path = llm_tty_root / "swebench_harness" / "start-swebench.sh"
+    launcher_path = (
+        Path(args.launcher_path).resolve()
+        if args.launcher_path
+        else (llm_tty_root / "swebench_harness" / "start-swebench.sh")
+    )
     system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"
     compact_path = llm_tty_root / "swebench_harness" / "COMPACT.md"
 
@@ -60,6 +66,7 @@ def main() -> int:
             prompt=prompt,
             llm_tty_root=llm_tty_root,
             launcher_path=launcher_path,
+            launcher_args=list(args.launcher_arg),
             system_path=system_path,
             compact_path=compact_path,
         )
