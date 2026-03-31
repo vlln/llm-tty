@@ -11,6 +11,7 @@ class ContextManager:
         summarize_fn: Callable[[list[dict[str, str]]], str],
         session_store: SessionStore,
         initial_messages: list[dict[str, str]],
+        initial_messages_persisted: bool = False,
         threshold_chars: int = 24_000,
         keep_last_messages: int = 8,
     ) -> None:
@@ -20,8 +21,11 @@ class ContextManager:
         self._session_store = session_store
         self._messages: list[dict[str, str]] = []
         self._anchor_count = max(1, len(initial_messages))
-        for msg in initial_messages:
-            self.append(msg["role"], msg["content"])
+        if initial_messages_persisted:
+            self._messages = [{"role": msg["role"], "content": msg["content"]} for msg in initial_messages if msg["content"].strip()]
+        else:
+            for msg in initial_messages:
+                self.append(msg["role"], msg["content"])
 
     def messages(self) -> list[dict[str, str]]:
         return list(self._messages)

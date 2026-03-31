@@ -21,6 +21,19 @@ class SessionStore:
         self.context_path.touch()
         self.event_queue: Queue[dict[str, object]] = Queue()
 
+    def load_events(self) -> list[dict[str, object]]:
+        return self._load_jsonl(self.events_path)
+
+    def load_context(self) -> list[dict[str, str]]:
+        records = self._load_jsonl(self.context_path)
+        messages: list[dict[str, str]] = []
+        for record in records:
+            role = record.get("role")
+            content = record.get("content")
+            if isinstance(role, str) and isinstance(content, str):
+                messages.append({"role": role, "content": content})
+        return messages
+
     def append_event(self, event_type: str, data: dict[str, object]) -> None:
         event = {"ts": self._timestamp(), "type": event_type, "data": data}
         self._append_jsonl(self.events_path, event)
@@ -42,6 +55,19 @@ class SessionStore:
     def _append_jsonl(path: Path, record: dict[str, object]) -> None:
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    @staticmethod
+    def _load_jsonl(path: Path) -> list[dict[str, object]]:
+        records: list[dict[str, object]] = []
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                record = json.loads(line)
+                if isinstance(record, dict):
+                    records.append(record)
+        return records
 
     @classmethod
     def _context_record(cls, role: str, content: str) -> dict[str, str]:

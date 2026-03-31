@@ -22,6 +22,7 @@ from .turn_control import TurnControlClient
 from .tui import TUI
 
 PRINT_PROMPT_DETECTOR = PromptDetector(HARD_BOUNDARY_PATTERNS)
+REPLAYABLE_EVENT_TYPES = {"tty.input", "tty.output", "runtime.error"}
 
 
 def parse_tell_endpoint() -> tuple[str, int, str]:
@@ -60,19 +61,49 @@ def describe_launcher(command: str, tell_host: str, tell_port: int, tell_url: st
     )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="llm-tty - starts an interactive session by default")
-    parser.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
-    parser.add_argument("--system-file", help="Override the system prompt file path.")
-    parser.add_argument("--compact-file", help="Override the compact prompt file path.")
-    parser.add_argument("--suppress-print-tell-message", action="append", default=[], help="In print mode, do not echo tell messages that exactly match this value.")
-    parser.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
-    parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
-    args = parser.parse_args()
-    
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="llm-tty", description="llm-tty - starts an interactive session by default")
+    subparsers = parser.add_subparsers(dest="command")
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--launcher", help="Startup command/script that creates the execution environment.")
+    common.add_argument("--system-file", help="Override the system prompt file path.")
+    common.add_argument("--compact-file", help="Override the compact prompt file path.")
+    common.add_argument("--suppress-print-tell-message", action="append", default=[], help="In print mode, do not echo tell messages that exactly match this value.")
+    common.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
+
+    run_parser = subparsers.add_parser("run", parents=[common], help="Start a new session.")
+    run_parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
+
+    resume_parser = subparsers.add_parser("resume", parents=[common], help="Resume from a saved session directory.")
+    resume_parser.add_argument("session_id", help="Session id under session/<session_id>.")
+    resume_parser.add_argument("prompt", nargs="?", default="", help="Optional new user prompt for the resumed session.")
+    return parser
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] not in {"run", "resume", "-h", "--help"}:
+        argv.insert(0, "run")
+    args = build_parser().parse_args(argv)
+    if args.command is None:
+        args.command = "run"
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
     project_root = Path(__file__).resolve().parent.parent
-    session_id = generate_session_id()
+    session_id = args.session_id if args.command == "resume" else generate_session_id()
+    session_dir = project_root / "session" / session_id
+    if args.command == "resume" and not session_dir.exists():
+        raise RuntimeError(f"session not found: {session_id}")
     session_store = SessionStore(project_root / "session", session_id)
+    prior_events = [event for event in session_store.load_events() if str(event.get("type", "")) in REPLAYABLE_EVENT_TYPES] if args.command == "resume" else []
+    prior_context = session_store.load_context() if args.command == "resume" else []
+    if args.command == "resume" and not prior_context:
+        raise RuntimeError(f"session has no saved context: {session_id}")
     tell_hub = TellHub()
     tell_host, tell_port, tell_url = parse_tell_endpoint()
     launcher_command = args.launcher.strip() if args.launcher else shlex.quote(str(project_root / "bin" / "start-local.sh"))
@@ -86,6 +117,8 @@ def main() -> int:
         control_socket_path=control_socket_path,
         system_prompt_path=(Path(args.system_file).resolve() if args.system_file else None),
         compact_prompt_path=(Path(args.compact_file).resolve() if args.compact_file else None),
+        initial_messages=(prior_context or None),
+        initial_messages_persisted=bool(prior_context),
     )
     control_client = TurnControlClient(control_socket_path)
     stop_on_tell = threading.Event()
@@ -98,13 +131,16 @@ def main() -> int:
 
     try:
         if not args.print_mode: os.write(sys.stdout.fileno(), stream_boundary("begin", session_id))
+        _replay_history(session_store.event_queue, prior_events)
+        if args.print_mode:
+            _drain_print_events(sys.stdout.fileno(), session_store.event_queue, include_input=True)
         if (startup_exit_code := runtime.complete_startup()) is not None:
             return startup_exit_code
 
         exit_code, worker_error = 1, None
         def worker() -> None:
             nonlocal exit_code, worker_error
-            try: exit_code = runtime.run(args.prompt)
+            try: exit_code = runtime.run(args.prompt, use_ready_command=(args.command != "resume"))
             except BaseException as exc:
                 worker_error = exc
                 session_store.append_event("session.ended", {"exit_code": 1, "error": str(exc)})
@@ -138,18 +174,29 @@ def stream_boundary(kind: str, session_id: str) -> bytes:
     return f"{'' if kind == 'begin' else '\n'}----- llm-tty {kind}: {session_id} -----\n".encode("utf-8")
 
 
-def _drain_print_events(stdout_fd: int, event_queue) -> None:
+def _drain_print_events(stdout_fd: int, event_queue, include_input: bool = False) -> None:
     while True:
         try: event = event_queue.get_nowait()
         except Empty: return
-        
-        event_type, data = str(event.get("type", "")), event.get("data", {})
-        if not isinstance(data, dict): continue
-        if event_type == "tty.output" and (text := str(data.get("raw_text") or "")):
-            if _should_print_raw_output(text):
-                os.write(stdout_fd, text.encode("utf-8"))
-        elif event_type == "runtime.error" and (text := str(data.get("text") or "").strip()):
-            os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
+        _write_print_event(stdout_fd, event, include_input=include_input)
+
+
+def _write_print_event(stdout_fd: int, event: dict[str, object], include_input: bool = False) -> None:
+    event_type, data = str(event.get("type", "")), event.get("data", {})
+    if not isinstance(data, dict):
+        return
+    if event_type == "tty.output" and (text := str(data.get("raw_text") or "")):
+        if _should_print_raw_output(text):
+            os.write(stdout_fd, text.encode("utf-8"))
+    elif include_input and event_type == "tty.input" and (text := str(data.get("raw_text") or "")):
+        os.write(stdout_fd, text.encode("utf-8"))
+    elif event_type == "runtime.error" and (text := str(data.get("text") or "").strip()):
+        os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
+
+
+def _replay_history(event_queue, events: list[dict[str, object]]) -> None:
+    for event in events:
+        event_queue.put(event)
 
 
 def _print_mode_tell_handler(stop_on_tell: threading.Event, runtime, suppress_messages: set[str]):

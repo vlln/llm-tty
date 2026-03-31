@@ -144,6 +144,42 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(messages[0]["role"], "system")
         self.assertEqual(messages[0]["content"], "custom system")
 
+    def test_create_session_runtime_can_resume_from_persisted_context_without_duplicating_it(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            session_store.append_context("system", "persisted system")
+            session_store.append_context("user", "persisted user")
+            before = session_store.context_path.read_text(encoding="utf-8")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                    initial_messages=session_store.load_context(),
+                    initial_messages_persisted=True,
+                )
+                messages = runtime.context.messages()
+                runtime.close()
+            after = session_store.context_path.read_text(encoding="utf-8")
+
+        self.assertEqual(messages, [{"role": "system", "content": "persisted system"}, {"role": "user", "content": "persisted user"}])
+        self.assertEqual(before, after)
+
     def test_launcher_startup_uses_interactive_handoff(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
@@ -314,6 +350,39 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(runtime.bridge.sent_texts, [ready_command])
+
+    def test_resume_mode_can_skip_ready_command(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        ready_command = 'tell "startup"'
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            interactive_startup=False,
+            tell_server_host="127.0.0.1",
+            ready_command=ready_command,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", lambda: FakeLLMReplyClient("/exit")),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                exit_code = runtime.run("", use_ready_command=False)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(runtime.bridge.sent_texts, ["/exit"])
 
     def test_request_stop_overrides_exit_code_after_bridge_shutdown(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")

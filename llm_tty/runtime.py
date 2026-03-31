@@ -44,9 +44,9 @@ class SessionRuntime:
         
         return self._finish(self.bridge.wait()) if frame.reason == "eof" else None
 
-    def run(self, prompt: str) -> int:
+    def run(self, prompt: str, *, use_ready_command: bool = True) -> int:
         try:
-            return self._run_loop(prompt)
+            return self._run_loop(prompt, use_ready_command=use_ready_command)
         except RuntimeError as exc:
             self.session_store.append_event("runtime.error", {"text": str(exc)})
             return self._finish(1, error=str(exc))
@@ -61,13 +61,13 @@ class SessionRuntime:
         self.requested_exit_code = exit_code
         self.bridge.terminate()
 
-    def _run_loop(self, prompt: str) -> int:
+    def _run_loop(self, prompt: str, *, use_ready_command: bool) -> int:
         if (answer := prompt.strip()) == "/exit":
             return self._finish(0)
 
         if answer:
             self.context.append("user", f"{answer}\n{self.current_prompt}" if self.current_prompt else answer)
-        elif self.environment.ready_command is not None:
+        elif use_ready_command and self.environment.ready_command is not None:
             self.context.append("assistant", self.environment.ready_command)
             self.bridge.send_text(self.environment.ready_command)
             if (exit_code := self._process_turn(expect_prompt=True)) is not None:
@@ -150,6 +150,8 @@ def create_session_runtime(
     control_socket_path: str,
     system_prompt_path: Path | None = None,
     compact_prompt_path: Path | None = None,
+    initial_messages: list[dict[str, str]] | None = None,
+    initial_messages_persisted: bool = False,
 ) -> SessionRuntime:
     detector = PromptDetector(HARD_BOUNDARY_PATTERNS)
     session_store.append_event("session.started", {"command": environment.command, "environment": environment.display_name})
@@ -163,7 +165,8 @@ def create_session_runtime(
     context = ContextManager(
         summarize_fn=lambda msgs: client.complete([{"role": "system", "content": compact_prompt}, *msgs]),
         session_store=session_store,
-        initial_messages=[{"role": "system", "content": system_prompt}],
+        initial_messages=(initial_messages or [{"role": "system", "content": system_prompt}]),
+        initial_messages_persisted=initial_messages_persisted,
     )
 
     bridge = PTYBridge(command=environment.command, env=environment.env, control_socket_path=control_socket_path)

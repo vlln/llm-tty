@@ -9,13 +9,26 @@ from llm_tty.main import (
     _drain_print_events,
     _print_mode_tell_handler,
     _should_print_raw_output,
+    _replay_history,
     describe_launcher,
+    parse_args,
     parse_tell_endpoint,
     stream_boundary,
 )
 
 
 class MainTest(unittest.TestCase):
+    def test_parse_args_defaults_to_run_command(self) -> None:
+        args = parse_args(["hello"])
+        self.assertEqual(args.command, "run")
+        self.assertEqual(args.prompt, "hello")
+
+    def test_parse_args_supports_resume_subcommand(self) -> None:
+        args = parse_args(["resume", "session-1", "continue"])
+        self.assertEqual(args.command, "resume")
+        self.assertEqual(args.session_id, "session-1")
+        self.assertEqual(args.prompt, "continue")
+
     @patch.dict(os.environ, {"SHELL": "/bin/bash", "LLM_TTY_TELL_URL": "http://127.0.0.1:43123"}, clear=False)
     def test_describe_launcher_uses_launcher_metadata(self) -> None:
         launcher = str(Path("/home/vlln/Project/llm-tty/bin/start-local.sh"))
@@ -84,6 +97,23 @@ class MainTest(unittest.TestCase):
         self.assertEqual(mock_write.call_count, 2)
         self.assertEqual(mock_write.call_args_list[0].args, (1, b"hello\n"))
         self.assertEqual(mock_write.call_args_list[1].args, (1, b"\n[llm-tty] runtime error: boom\n"))
+
+    @patch("llm_tty.main.os.write")
+    def test_drain_print_events_can_include_tty_input_for_history_replay(self, mock_write) -> None:
+        event_queue: queue.Queue[dict[str, object]] = queue.Queue()
+        event_queue.put({"type": "tty.input", "data": {"raw_text": "ls\n"}})
+
+        _drain_print_events(1, event_queue, include_input=True)
+
+        mock_write.assert_called_once_with(1, b"ls\n")
+
+    def test_replay_history_requeues_events(self) -> None:
+        event_queue: queue.Queue[dict[str, object]] = queue.Queue()
+        events = [{"type": "tty.output", "data": {"raw_text": "hello\n"}}]
+
+        _replay_history(event_queue, events)
+
+        self.assertEqual(event_queue.get_nowait(), events[0])
 
     def test_print_mode_suppresses_prompt_only_output(self) -> None:
         self.assertFalse(_should_print_raw_output("\x1b]0;title\x07\x1b[01;32muser\x1b[00m@host:~$ "))

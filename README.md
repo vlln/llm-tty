@@ -125,6 +125,7 @@ ln -s /home/vlln/Project/llm-tty/bin/llm-tty ~/.local/bin/llm-tty
 ```bash
 llm-tty
 llm-tty "检查当前环境，然后告诉我你的计划。"
+llm-tty resume <session_id>
 ```
 
 默认本地 launcher 不会切换当前目录，所以从哪里启动，默认前台 shell 就会继承哪里的工作目录。
@@ -223,6 +224,21 @@ python3 -m llm_tty.main \
   - 供后续 completion / compact 使用
 
 TUI 只 tail `events.jsonl`。
+
+如果要从某次已保存会话继续：
+
+```bash
+llm-tty resume 20260331T112821535470Z
+llm-tty resume 20260331T112821535470Z "继续刚才的任务，先检查失败原因。"
+```
+
+`resume` 会：
+
+- 读取 `session/<session_id>/trajectory/context.jsonl` 作为恢复后的模型上下文
+- 重放已保存的 `tty.input`、`tty.output`、`runtime.error`，方便继续观察现场
+- 启动一个新的环境进程继续工作，而不是恢复原来的 PTY 进程状态
+
+也就是说，`resume` 恢复的是“会话上下文和可见历史”，不是旧 shell 进程本身。
 
 ## 代码结构
 
