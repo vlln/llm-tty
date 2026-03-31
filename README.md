@@ -271,14 +271,16 @@ llm_tty/
 
 - 独立的 `SYSTEM.md` / `COMPACT.md`
 - Docker launcher `start-swebench-docker.sh`
+- 实例准备脚本 `prepare_instance.py`
 - 单实例运行脚本 `run_instance.py`
-- 批量运行脚本 `run_manifest.py`
+- 官方评测转调脚本 `official_eval.py`
 
 它的职责是：
 
+- 准备真实 SWE-bench 实例的基线仓库和 problem statement
 - 在 Docker 隔离环境中启动 `llm-tty -p`
 - 约束模型通过修改工作树来给出答案
 - 在模型调用 `escape` 后导出 `git diff`
+- 将导出的 patch 直接交给官方 SWE-bench harness
 
-这个目录现在只保留容器化执行路径，不再支持 SWE-bench 场景下的本地 shell launcher。
-更外层的批量调度、容器编排、超时控制和官方 SWE-bench harness 对接，仍然建议由独立脚本完成。
+这个目录现在只保留容器化 agent 路径，并直接对接官方 SWE-bench 评测，不再提供本地批量调度层。

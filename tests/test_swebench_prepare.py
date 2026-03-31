@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from swebench_harness.paths import instance_dir
 from swebench_harness.prepare_instance import dataset_alias, fetch_instance, write_agent_inputs
 
 
@@ -54,10 +53,6 @@ class SwebenchPrepareTest(unittest.TestCase):
         self.assertEqual(mock_fetch.call_count, 2)
         self.assertIn("offset=0", mock_fetch.call_args_list[0].args[0])
         self.assertIn("offset=100", mock_fetch.call_args_list[1].args[0])
-
-    def test_instance_dir_is_scoped_under_harness_assets(self) -> None:
-        path = instance_dir("demo__1")
-        self.assertTrue(str(path).endswith("swebench_harness/assets/instances/demo__1"))
 
 
 if __name__ == "__main__":

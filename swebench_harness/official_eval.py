@@ -9,8 +9,6 @@ import sys
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from swebench_harness.paths import eval_report_dir
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the official SWE-bench evaluation harness on exported predictions.")
@@ -31,7 +29,6 @@ def parse_args() -> argparse.Namespace:
 
 def build_command(args: argparse.Namespace) -> list[str]:
     predictions_path = Path(args.predictions_path).resolve()
-    report_dir = Path(args.report_dir).resolve() if args.report_dir else eval_report_dir(args.run_id)
     command = [
         sys.executable,
         "-m",
@@ -51,7 +48,8 @@ def build_command(args: argparse.Namespace) -> list[str]:
         command.extend(["--timeout", str(args.timeout)])
     if args.namespace:
         command.extend(["--namespace", str(args.namespace)])
-    command.extend(["--report_dir", str(report_dir)])
+    if args.report_dir:
+        command.extend(["--report_dir", str(Path(args.report_dir).resolve())])
     if args.cache_level:
         command.extend(["--cache_level", args.cache_level])
     if args.clean:

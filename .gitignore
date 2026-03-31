@@ -2,7 +2,3 @@
 __pycache__/
 *.pyc
 session/
-swebench_harness/assets/*
-!swebench_harness/assets/.gitignore
-swebench_harness/runtime/*
-!swebench_harness/runtime/.gitignore
