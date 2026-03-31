@@ -4,13 +4,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 repo_path="${1:-}"
-image="${2:-python:3.10-slim}"
+image="${2:-}"
 tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
 tell_helper="$(<"$PROJECT_ROOT/bin/tell")"
 tell_helper_b64="$(printf '%s' "$tell_helper" | base64 -w0)"
 
 if [[ -z "$repo_path" ]]; then
   echo "repo path is required: pass it as the first argument" >&2
+  exit 1
+fi
+
+if [[ -z "$image" ]]; then
+  echo "image is required: pass the official SWE-bench env image as the second argument" >&2
   exit 1
 fi
 

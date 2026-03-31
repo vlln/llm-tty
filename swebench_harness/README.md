@@ -23,7 +23,6 @@
 ```bash
 python3 swebench_harness/run_pipeline.py \
   --instance-id psf__requests-2317 \
-  --image python:3.10-slim \
   --run-id llm-tty-psf-2317 \
   --eval-mode local-build
 ```
@@ -54,7 +53,6 @@ python3 swebench_harness/run_pipeline.py --list-instances --limit 200
 常用参数只保留少量高频项：
 
 - `--instance-id`
-- `--image`
 - `--run-id`
 - `--eval-mode remote|local-build`
 - `--skip-eval`
@@ -66,7 +64,7 @@ python3 swebench_harness/run_pipeline.py --list-instances --limit 200
 
 ```bash
 python3 swebench_harness/prepare_instance.py \
-  --instance-id django__django-10914 \
+ --instance-id django__django-10914 \
   --output-dir /tmp/django__django-10914
 ```
 
@@ -74,9 +72,11 @@ python3 swebench_harness/prepare_instance.py \
 
 - 先更新或创建本地 repo mirror，再从 mirror 派生这次运行的可写工作副本
 - 通过官方数据接口分页查找指定 `instance_id`
+- 通过官方 `swebench` harness helper 解析对应的 env image
 - 写出 `problem_statement.txt`
 - 写出仅供 agent 使用的 `agent_input.json`
 - 另外保存 `eval_metadata.json`，供后续评测使用，但不应喂给 agent
+- 在 `manifest.json` 里写出 `official_env_image`
 
 然后用准备好的基线仓库运行 agent：
 
@@ -85,7 +85,7 @@ python3 swebench_harness/run_instance.py \
   --repo /tmp/django__django-10914/repo \
   --problem-statement-file /tmp/django__django-10914/problem_statement.txt \
   --patch-output /tmp/model.patch \
-  --image python:3.10-slim
+  --image sweb.env.x86_64.example:latest
 ```
 
 如果还想直接写出一条 SWE-bench predictions 记录：
@@ -95,7 +95,7 @@ python3 swebench_harness/run_instance.py \
   --repo /path/to/task-repo \
   --problem-statement-file /path/to/problem_statement.txt \
   --patch-output /tmp/model.patch \
-  --image python:3.10-slim \
+  --image sweb.env.x86_64.example:latest \
   --instance-id astropy__astropy-12345 \
   --predictions-output /tmp/prediction.json
 ```
@@ -126,5 +126,6 @@ python3 swebench_harness/official_eval.py \
 注意：
 
 - `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
-- `official_eval.py` 依赖官方 `swebench` Python 包；本仓库不复制官方判分逻辑，也不改官方缓存/拉取策略
+- `prepare_instance.py` 和 `official_eval.py` 都依赖官方 `swebench` Python 包
+- agent phase 默认直接复用官方 SWE-bench env image，不再提供自定义 agent image 路径
 - `swebench_harness/cache/repos/` 是静态 repo mirror cache；`swebench_harness/runs/` 是每次运行的动态可写工作区

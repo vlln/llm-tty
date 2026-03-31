@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -24,7 +25,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--work-dir", help="Working directory for prepared repo, exported patch, and predictions. Defaults to swebench_harness/runs/<instance_id>.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
     parser.add_argument("--split", default="test", help="Dataset split.")
-    parser.add_argument("--image", default="python:3.10-slim", help="Docker image used as the agent runtime environment.")
     parser.add_argument("--model-name", help="Optional model_name_or_path override written into predictions.")
     parser.add_argument("--run-id", help="Official SWE-bench evaluation run id. Defaults to llm-tty-<instance_id>.")
     parser.add_argument("--max-workers", default="1", help="Value forwarded to the official harness.")
@@ -84,18 +84,21 @@ def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
 
 
 def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
-    return [
+    command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
         "--instance-id", args.instance_id, "--dataset-name", args.dataset_name,
         "--split", args.split, "--output-dir", str(paths["work_dir"]),
     ]
+    if args.eval_mode == "local-build":
+        command.extend(["--namespace", "none"])
+    return command
 
 
-def build_run_instance_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
+def build_run_instance_command(args: argparse.Namespace, paths: dict[str, Path], image: str) -> list[str]:
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "run_instance.py"),
         "--repo", str(paths["repo"]), "--problem-statement-file", str(paths["problem_statement"]),
-        "--patch-output", str(paths["patch"]), "--image", args.image,
+        "--patch-output", str(paths["patch"]), "--image", image,
         "--instance-id", args.instance_id, "--predictions-output", str(paths["prediction"]),
     ]
     if args.model_name: command.extend(["--model-name", args.model_name])
@@ -124,6 +127,10 @@ def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]
     return command
 
 
+def read_manifest(paths: dict[str, Path]) -> dict[str, object]:
+    return json.loads((paths["work_dir"] / "manifest.json").read_text(encoding="utf-8"))
+
+
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
     args = parse_args()
@@ -133,7 +140,16 @@ def main() -> int:
     paths = build_paths(args.instance_id, args.work_dir)
     paths["work_dir"].mkdir(parents=True, exist_ok=True)
 
-    for command in (build_prepare_command(args, paths), build_run_instance_command(args, paths), build_jsonl_command(paths)):
+    prepare_command = build_prepare_command(args, paths)
+    if (return_code := subprocess.run(prepare_command, check=False, cwd=PROJECT_ROOT).returncode) != 0:
+        return return_code
+
+    manifest = read_manifest(paths)
+    agent_image = str(manifest.get("official_env_image") or "")
+    if not agent_image:
+        raise SystemExit("manifest is missing official_env_image")
+
+    for command in (build_run_instance_command(args, paths, agent_image), build_jsonl_command(paths)):
         if (return_code := subprocess.run(command, check=False, cwd=PROJECT_ROOT).returncode) != 0:
             return return_code
 

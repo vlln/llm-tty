@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from swebench_harness.prepare_instance import clone_repo, fetch_instance, repo_cache_dir, write_agent_inputs
+from swebench_harness.prepare_instance import clone_repo, fetch_instance, normalize_namespace, repo_cache_dir, resolve_official_env_image, write_agent_inputs
 
 
 class SwebenchPrepareTest(unittest.TestCase):
@@ -69,6 +69,29 @@ class SwebenchPrepareTest(unittest.TestCase):
         self.assertEqual(commands[0], ["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)])
         self.assertEqual(commands[1], ["git", "-C", str(repo_dir), "remote", "set-url", "origin", "https://github.com/psf/requests.git"])
         self.assertEqual(commands[2], ["git", "-C", str(repo_dir), "checkout", "-q", "abc123"])
+
+    def test_normalize_namespace_treats_none_string_as_disabled(self) -> None:
+        self.assertIsNone(normalize_namespace("none"))
+        self.assertIsNone(normalize_namespace(""))
+        self.assertEqual(normalize_namespace("swebench"), "swebench")
+
+    def test_resolve_official_env_image_requires_official_swebench_package(self) -> None:
+        instance = {"instance_id": "demo__1"}
+        with patch("swebench_harness.prepare_instance.importlib.import_module", side_effect=ImportError):
+            with self.assertRaisesRegex(RuntimeError, "official `swebench` package"):
+                resolve_official_env_image(instance=instance, namespace=None)
+
+    def test_resolve_official_env_image_reads_env_key_from_official_helper(self) -> None:
+        instance = {"instance_id": "demo__1"}
+
+        class Spec:
+            env_image_key = "sweb.env.x86_64.demo:latest"
+
+        module = type("DockerBuildModule", (), {"get_test_specs_from_dataset": staticmethod(lambda dataset, namespace=None: [Spec()])})()
+        with patch("swebench_harness.prepare_instance.importlib.import_module", return_value=module):
+            image = resolve_official_env_image(instance=instance, namespace="none")
+
+        self.assertEqual(image, "sweb.env.x86_64.demo:latest")
 
 
 if __name__ == "__main__":

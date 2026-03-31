@@ -13,6 +13,7 @@ from swebench_harness.run_pipeline import (
     build_prepare_command,
     build_run_instance_command,
     load_dotenv,
+    read_manifest,
     print_instance_list,
     main as run_pipeline_main,
 )
@@ -31,7 +32,6 @@ class SwebenchPipelineTest(unittest.TestCase):
             dataset_name="princeton-nlp/SWE-bench_Lite",
             split="test",
             limit=50,
-            image="python:3.10-slim",
             model_name="demo-model",
             run_id="demo-run",
             max_workers="1",
@@ -43,13 +43,16 @@ class SwebenchPipelineTest(unittest.TestCase):
         paths = build_paths(args.instance_id, args.work_dir)
 
         prepare = build_prepare_command(args, paths)
-        run_instance = build_run_instance_command(args, paths)
+        run_instance = build_run_instance_command(args, paths, "sweb.env.x86_64.demo:latest")
         official = build_official_eval_command(args, paths)
 
         self.assertIn("--output-dir", prepare)
         self.assertIn(str(paths["work_dir"]), prepare)
+        self.assertIn("--namespace", prepare)
+        self.assertIn("none", prepare)
         self.assertIn("--predictions-output", run_instance)
         self.assertIn(str(paths["prediction"]), run_instance)
+        self.assertIn("sweb.env.x86_64.demo:latest", run_instance)
         self.assertIn("--namespace", official)
         self.assertIn("none", official)
         self.assertIn("--report-dir", official)
@@ -59,6 +62,8 @@ class SwebenchPipelineTest(unittest.TestCase):
 
     def test_main_runs_prepare_agent_and_jsonl_when_skip_eval(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
+            manifest_path = Path(tmpdir) / "manifest.json"
+            manifest_path.write_text('{"official_env_image":"sweb.env.x86_64.demo:latest"}\n', encoding="utf-8")
             with patch(
                 "sys.argv",
                 [
@@ -75,6 +80,8 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(mock_run.call_count, 3)
+        run_instance_command = mock_run.call_args_list[1].args[0]
+        self.assertIn("sweb.env.x86_64.demo:latest", run_instance_command)
 
     def test_load_dotenv_does_not_override_existing_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -100,6 +107,14 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         mock_print.assert_called_once_with("demo__1\tdemo/repo\tFirst line")
+
+    def test_read_manifest_loads_prepared_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = build_paths("demo__1", tmpdir)
+            (paths["work_dir"] / "manifest.json").write_text('{"official_env_image":"demo:image"}\n', encoding="utf-8")
+            manifest = read_manifest(paths)
+
+        self.assertEqual(manifest["official_env_image"], "demo:image")
 
 
 if __name__ == "__main__":

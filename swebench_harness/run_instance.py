@@ -68,7 +68,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo", required=True, help="Path to the isolated task repository.")
     parser.add_argument("--problem-statement-file", required=True, help="Text file containing the task issue/problem statement.")
     parser.add_argument("--patch-output", required=True, help="Path to write the exported patch.")
-    parser.add_argument("--image", default="python:3.10-slim", help="Docker image used as the agent runtime environment.")
+    parser.add_argument("--image", required=True, help="Official SWE-bench env image used as the agent runtime environment.")
     parser.add_argument("--instance-id", help="Optional SWE-bench instance id.")
     parser.add_argument("--predictions-output", help="Optional path to write one SWE-bench predictions JSON record.")
     parser.add_argument("--model-name", default=os.environ.get("LLM_MODEL", "llm-tty"), help="Value written into model_name_or_path when predictions are exported.")

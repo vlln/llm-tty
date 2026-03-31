@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 from pathlib import Path
 import subprocess
@@ -89,11 +90,35 @@ def write_agent_inputs(*, instance: dict[str, object], output_dir: Path) -> None
     (output_dir / "eval_metadata.json").write_text(json.dumps(eval_fields, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def normalize_namespace(namespace: str | None) -> str | None:
+    if namespace is None:
+        return None
+    value = namespace.strip()
+    return None if value in {"", "none"} else value
+
+
+def resolve_official_env_image(*, instance: dict[str, object], namespace: str | None) -> str | None:
+    try:
+        docker_build = importlib.import_module("swebench.harness.docker_build")
+        get_test_specs_from_dataset = getattr(docker_build, "get_test_specs_from_dataset")
+    except (ImportError, AttributeError):
+        raise RuntimeError("official `swebench` package with harness helpers is required to resolve the env image")
+
+    specs = get_test_specs_from_dataset([instance], namespace=normalize_namespace(namespace))
+    if not specs:
+        raise RuntimeError(f"official SWE-bench harness returned no test spec for instance {instance.get('instance_id')!r}")
+    env_image = getattr(specs[0], "env_image_key", None)
+    if not env_image:
+        raise RuntimeError(f"official SWE-bench harness returned no env image key for instance {instance.get('instance_id')!r}")
+    return str(env_image)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prepare one strict SWE-bench instance for agent-only inference.")
     parser.add_argument("--instance-id", required=True, help="SWE-bench instance id.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
     parser.add_argument("--split", default="test", help="Dataset split.")
+    parser.add_argument("--namespace", help='Optional SWE-bench image namespace used when resolving the official env image. Use "none" for local image keys.')
     parser.add_argument("--output-dir", required=True, help="Directory where the repo and metadata will be written.")
     return parser.parse_args()
 
@@ -109,6 +134,7 @@ def main() -> int:
         
     clone_repo(repo=str(instance["repo"]), base_commit=str(instance["base_commit"]), repo_dir=repo_dir, cache_dir=repo_cache_dir(str(instance["repo"])))
     write_agent_inputs(instance=instance, output_dir=output_dir)
+    official_env_image = resolve_official_env_image(instance=instance, namespace=args.namespace)
     
     manifest_record = {
         "instance_id": str(instance["instance_id"]),
@@ -116,6 +142,7 @@ def main() -> int:
         "problem_statement_file": str(output_dir / "problem_statement.txt"),
         "dataset_name": args.dataset_name,
         "split": args.split,
+        "official_env_image": official_env_image,
     }
     (output_dir / "manifest.json").write_text(json.dumps(manifest_record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0
