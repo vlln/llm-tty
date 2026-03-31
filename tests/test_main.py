@@ -98,15 +98,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(mock_write.call_args_list[0].args, (1, b"hello\n"))
         self.assertEqual(mock_write.call_args_list[1].args, (1, b"\n[llm-tty] runtime error: boom\n"))
 
-    @patch("llm_tty.main.os.write")
-    def test_drain_print_events_can_include_tty_input_for_history_replay(self, mock_write) -> None:
-        event_queue: queue.Queue[dict[str, object]] = queue.Queue()
-        event_queue.put({"type": "tty.input", "data": {"raw_text": "ls\n"}})
-
-        _drain_print_events(1, event_queue, include_input=True)
-
-        mock_write.assert_called_once_with(1, b"ls\n")
-
     def test_replay_history_requeues_events(self) -> None:
         event_queue: queue.Queue[dict[str, object]] = queue.Queue()
         events = [{"type": "tty.output", "data": {"raw_text": "hello\n"}}]

@@ -22,7 +22,7 @@ from .turn_control import TurnControlClient
 from .tui import TUI
 
 PRINT_PROMPT_DETECTOR = PromptDetector(HARD_BOUNDARY_PATTERNS)
-REPLAYABLE_EVENT_TYPES = {"tty.input", "tty.output", "runtime.error"}
+REPLAYABLE_EVENT_TYPES = {"tty.output", "runtime.error"}
 
 
 def parse_tell_endpoint() -> tuple[str, int, str]:
@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.print_mode: os.write(sys.stdout.fileno(), stream_boundary("begin", session_id))
         _replay_history(session_store.event_queue, prior_events)
         if args.print_mode:
-            _drain_print_events(sys.stdout.fileno(), session_store.event_queue, include_input=True)
+            _drain_print_events(sys.stdout.fileno(), session_store.event_queue)
         if (startup_exit_code := runtime.complete_startup()) is not None:
             return startup_exit_code
 
@@ -174,22 +174,20 @@ def stream_boundary(kind: str, session_id: str) -> bytes:
     return f"{'' if kind == 'begin' else '\n'}----- llm-tty {kind}: {session_id} -----\n".encode("utf-8")
 
 
-def _drain_print_events(stdout_fd: int, event_queue, include_input: bool = False) -> None:
+def _drain_print_events(stdout_fd: int, event_queue) -> None:
     while True:
         try: event = event_queue.get_nowait()
         except Empty: return
-        _write_print_event(stdout_fd, event, include_input=include_input)
+        _write_print_event(stdout_fd, event)
 
 
-def _write_print_event(stdout_fd: int, event: dict[str, object], include_input: bool = False) -> None:
+def _write_print_event(stdout_fd: int, event: dict[str, object]) -> None:
     event_type, data = str(event.get("type", "")), event.get("data", {})
     if not isinstance(data, dict):
         return
     if event_type == "tty.output" and (text := str(data.get("raw_text") or "")):
         if _should_print_raw_output(text):
             os.write(stdout_fd, text.encode("utf-8"))
-    elif include_input and event_type == "tty.input" and (text := str(data.get("raw_text") or "")):
-        os.write(stdout_fd, text.encode("utf-8"))
     elif event_type == "runtime.error" and (text := str(data.get("text") or "").strip()):
         os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
 

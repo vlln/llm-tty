@@ -20,7 +20,7 @@ class PTYBridgeTest(unittest.TestCase):
         def close(self) -> None:
             self.closed = True
 
-    def test_send_text_records_submitted_newline_in_tty_input_event(self) -> None:
+    def test_send_text_writes_newline_terminated_bytes_to_pty(self) -> None:
         events: list[tuple[str, dict[str, object]]] = []
         bridge = PTYBridge(command=["/bin/sh"], event_writer=lambda event_type, data: events.append((event_type, data)))
         bridge.master_fd = 123
@@ -29,14 +29,9 @@ class PTYBridgeTest(unittest.TestCase):
             bridge.send_text("exit()")
 
         mock_write.assert_called_once_with(123, b"exit()\n")
-        self.assertEqual(len(events), 1)
-        event_type, data = events[0]
-        self.assertEqual(event_type, "tty.input")
-        self.assertEqual(data["raw_text"], "exit()\r\n")
-        self.assertTrue(bridge._pending_submit_echo)
-        self.assertEqual(bridge._pending_submit_echo_bytes, b"exit()\r\n")
+        self.assertEqual(events, [])
 
-    def test_send_bytes_does_not_mark_submit_echo(self) -> None:
+    def test_send_bytes_writes_control_bytes_without_recording_input_event(self) -> None:
         events: list[tuple[str, dict[str, object]]] = []
         bridge = PTYBridge(command=["/bin/sh"], event_writer=lambda event_type, data: events.append((event_type, data)))
         bridge.master_fd = 123
@@ -45,25 +40,7 @@ class PTYBridgeTest(unittest.TestCase):
             bridge.send_bytes(b"\x03")
 
         mock_write.assert_called_once_with(123, b"\x03")
-        self.assertEqual(events[0][1]["raw_text"], "\x03")
-        self.assertFalse(bridge._pending_submit_echo)
-
-    def test_read_frame_strips_submit_echo_prefix_on_first_chunk(self) -> None:
-        bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
-        bridge.master_fd = 123
-        bridge._pending_submit_echo = True
-
-        with (
-            patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
-            patch("llm_tty.pty_bridge.select.select", side_effect=[([123], [], []), ([], [], [])]),
-            patch("llm_tty.pty_bridge.os.read", return_value=b"\x1b[?2004l\r\r\nresult\r\n"),
-            patch.object(bridge, "_process_exited", return_value=False),
-        ):
-            frame = bridge.read_frame()
-
-        self.assertEqual(frame.text, "result\n")
-        self.assertEqual(frame.reason, "idle")
-        self.assertFalse(bridge._pending_submit_echo)
+        self.assertEqual(events, [])
 
     def test_read_frame_returns_boundary_before_idle_when_checker_matches(self) -> None:
         bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
@@ -124,11 +101,9 @@ class PTYBridgeTest(unittest.TestCase):
         self.assertEqual(bridge._pause_count, 1)
         self.assertEqual(bridge._control_clients[client], bytearray())
 
-    def test_read_frame_strips_submitted_command_echo(self) -> None:
+    def test_read_frame_keeps_environment_echo_in_output_stream(self) -> None:
         bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
         bridge.master_fd = 123
-        bridge._pending_submit_echo = True
-        bridge._pending_submit_echo_bytes = b'tell "startup"\r\n'
 
         with (
             patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
@@ -138,23 +113,8 @@ class PTYBridgeTest(unittest.TestCase):
         ):
             frame = bridge.read_frame()
 
-        self.assertEqual(frame.text, "\n")
+        self.assertEqual(frame.text, 'tell "startup"\n\n')
         self.assertEqual(frame.reason, "idle")
-        self.assertFalse(bridge._pending_submit_echo)
-        self.assertEqual(bridge._pending_submit_echo_bytes, b"")
-
-    def test_strip_submit_echo_handles_partial_echo_across_chunks(self) -> None:
-        bridge = PTYBridge(command=["/bin/sh"])
-        bridge._pending_submit_echo = True
-        bridge._pending_submit_echo_bytes = b"echo test\r\n"
-
-        first = bridge._strip_submit_echo(b"echo ")
-        second = bridge._strip_submit_echo(b"test\r\nresult\r\n")
-
-        self.assertEqual(first, b"")
-        self.assertEqual(second, b"result\r\n")
-        self.assertFalse(bridge._pending_submit_echo)
-        self.assertEqual(bridge._pending_submit_echo_bytes, b"")
 
     def test_start_does_not_disable_echo_on_child_tty(self) -> None:
         bridge = PTYBridge(command=["/bin/sh"])

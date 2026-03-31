@@ -65,9 +65,7 @@ class TUI:
             self._running = False
         elif event_type == "runtime.error" and (text := str(data.get("text") or "").strip()):
             os.write(stdout_fd, f"\n[llm-tty] runtime error: {text}\n".encode("utf-8"))
-        elif event_type in {"tty.input", "tty.output"} and (text := str(data.get("raw_text") or "")):
-            if event_type == "tty.input":
-                text = text.replace("\x03", "^C").replace("\x04", "^D").replace("\x1a", "^Z")
+        elif event_type == "tty.output" and (text := str(data.get("raw_text") or "")):
             os.write(stdout_fd, text.encode("utf-8"))
 
     def _read_reply(self, stdin_fd: int, stdout_fd: int) -> None:

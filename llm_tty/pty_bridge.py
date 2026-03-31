@@ -14,7 +14,6 @@ from typing import Callable
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 ANSI_OSC_RE = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
-SUBMIT_ECHO_PREFIX_RE = re.compile(br"^(?:\x1b\[\?2004l\r?)*(?:\r\n|\n)")
 
 
 @dataclass
@@ -46,8 +45,6 @@ class PTYBridge:
         self.pid: int | None = None
         self.master_fd: int | None = None
         self.exit_status: int | None = None
-        self._pending_submit_echo = False
-        self._pending_submit_echo_bytes = b""
         self._control_server: socket.socket | None = None
         self._control_clients: dict[socket.socket, bytearray] = {}
         self._pause_count = 0
@@ -94,7 +91,6 @@ class PTYBridge:
 
             if self.master_fd in readable:
                 if not (chunk := self._read_master_chunk()): return self._frame_from_buffer(buffer, reason="eof")
-                if self._pending_submit_echo: chunk = self._strip_submit_echo(chunk)
                 self._record_event("tty.output", chunk)
                 buffer.extend(chunk)
 
@@ -243,27 +239,7 @@ class PTYBridge:
 
     def _send(self, data: bytes, submit: bool) -> None:
         if not data or self.master_fd is None: return
-        
-        self._pending_submit_echo = submit
-        self._pending_submit_echo_bytes = data.replace(b"\n", b"\r\n") if submit else b""
-        display_text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
-        self._record_event("tty.input", data, display_chunk=display_text.encode("utf-8"))
         os.write(self.master_fd, data)
-
-    def _strip_submit_echo(self, chunk: bytes) -> bytes:
-        if not self._pending_submit_echo: return chunk
-
-        chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
-        if self._pending_submit_echo_bytes and chunk:
-            expected = self._pending_submit_echo_bytes
-            if match_len := len(os.path.commonprefix([chunk, expected])):
-                chunk, self._pending_submit_echo_bytes = chunk[match_len:], expected[match_len:]
-            else:
-                self._pending_submit_echo_bytes = b""
-
-        chunk = SUBMIT_ECHO_PREFIX_RE.sub(b"", chunk, count=1)
-        self._pending_submit_echo = bool(self._pending_submit_echo_bytes)
-        return chunk
 
     def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
         if self.event_writer and chunk:
