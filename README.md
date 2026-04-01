@@ -97,6 +97,8 @@ tell "请提供下一步目标"
 export LLM_API_KEY=...
 export LLM_MODEL=...
 export LLM_BASE_URL=...
+export LLM_CONTEXT_WINDOW_TOKENS=...
+export LLM_COMPACT_TRIGGER_RATIO=0.6
 ```
 
 如果仓库里已有 `.env`：
@@ -104,6 +106,15 @@ export LLM_BASE_URL=...
 ```bash
 source .env
 ```
+
+compact 触发现在优先按模型上下文预算控制：
+
+- `LLM_CONTEXT_WINDOW_TOKENS`
+  - 显式声明当前模型的总上下文容量
+- `LLM_COMPACT_TRIGGER_RATIO`
+  - 表示达到总容量多少比例时触发 compact，默认 `0.6`
+
+如果没有设置 `LLM_CONTEXT_WINDOW_TOKENS`，运行时会先尝试使用内置的少量模型默认映射；如果仍然拿不到窗口大小，才会回退到旧的字符阈值策略。
 
 启动默认本地会话：
 

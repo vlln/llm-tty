@@ -9,14 +9,14 @@ class ContextManager:
     def __init__(
         self,
         summarize_fn: Callable[[list[dict[str, str]]], str],
+        should_compact_fn: Callable[[list[dict[str, str]]], bool],
         session_store: SessionStore,
         initial_messages: list[dict[str, str]],
         initial_messages_persisted: bool = False,
-        threshold_chars: int = 24_000,
         keep_last_messages: int = 8,
     ) -> None:
         self._summarize_fn = summarize_fn
-        self._threshold_chars = threshold_chars
+        self._should_compact_fn = should_compact_fn
         self._keep_last_messages = keep_last_messages
         self._session_store = session_store
         self._messages: list[dict[str, str]] = []
@@ -40,7 +40,7 @@ class ContextManager:
             self._session_store.append_context(role, text)
 
     def compact_if_needed(self) -> None:
-        if sum(len(msg["content"]) for msg in self._messages) <= self._threshold_chars:
+        if not self._should_compact_fn(self._messages):
             return
         if len(self._messages) <= self._keep_last_messages + 2:
             return

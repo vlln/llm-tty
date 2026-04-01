@@ -14,9 +14,9 @@ class ContextManagerTest(unittest.TestCase):
             session_store = SessionStore(Path(tmpdir), "context-test")
             context = ContextManager(
                 summarize_fn=lambda msgs: "compressed",
+                should_compact_fn=lambda msgs: True,
                 session_store=session_store,
                 initial_messages=[{"role": "system", "content": "system"}],
-                threshold_chars=1,
                 keep_last_messages=1,
             )
             context.append("user", "original task")

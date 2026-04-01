@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
+from .compact import load_compact_settings, should_compact_messages
 from .context import ContextManager
 from .environment import EnvironmentSpec
 from .llm_client import LLMClient, LLMError
@@ -165,8 +166,10 @@ def create_session_runtime(
     compact_prompt = compact_prompt_file.read_text(encoding="utf-8").strip()
 
     client = LLMClient()
+    compact_settings = load_compact_settings(getattr(client, "model", None))
     context = ContextManager(
         summarize_fn=lambda msgs: client.complete([{"role": "system", "content": compact_prompt}, *msgs]),
+        should_compact_fn=lambda msgs: should_compact_messages(msgs, compact_settings),
         session_store=session_store,
         initial_messages=(initial_messages or [{"role": "system", "content": system_prompt}]),
         initial_messages_persisted=initial_messages_persisted,
