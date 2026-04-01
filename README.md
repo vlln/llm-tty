@@ -34,7 +34,7 @@
 - `PTYBridge` 负责启动前台程序、读写 pty、按静默窗口切帧
 - `runtime` 负责维护上下文、调用 LLM、把回复送回 pty
 - `boundary_detectors` 负责少量高置信 prompt 检测
-- `TUI` 只显示单一 `stream`，正文只回放环境真实 `tty.output`
+- `TUI` 只显示单一 `stream`，正文只回放环境真实 `tty.output.raw_text`
 
 这个项目的中心是 `tty`，不是某个特定 shell，也不是聊天式 agent UI。
 
@@ -150,7 +150,7 @@ python3 -m llm_tty.main -p "检查当前仓库，然后运行测试"
 
 - 不启动 TUI
 - 传入的 prompt 会直接作为首条用户消息
-- 前台程序的 `tty.output` 会直接打印到 stdout
+- 前台程序的 `tty.output.raw_text` 会直接打印到 stdout
 - 一旦环境内部触发 `tell`，当前会话就会结束并退出
 
 如果需要为某个特定场景覆盖默认提示文件，也可以显式指定：
@@ -219,6 +219,7 @@ python3 -m llm_tty.main \
 - `events.jsonl`
   - 执行事实流
   - 当前只包含 `session.started`、`runtime.error`、`session.ended`、`tty.input`、`tty.output`
+  - `tty.output` 同时保存 `raw_text` 与去掉终端控制序列后的 `clean_text`
 - `trajectory/context.jsonl`
   - 当前活跃上下文
   - 供后续 completion / compact 使用
@@ -235,7 +236,7 @@ llm-tty resume 20260331T112821535470Z "继续刚才的任务，先检查失败�
 `resume` 会：
 
 - 读取 `session/<session_id>/trajectory/context.jsonl` 作为恢复后的模型上下文
-- 重放已保存的 `tty.output`、`runtime.error`，方便继续观察现场
+- 重放已保存的 `tty.output.raw_text`、`runtime.error`，方便继续观察现场
 - 启动一个新的环境进程继续工作，而不是恢复原来的 PTY 进程状态
 
 也就是说，`resume` 恢复的是“会话上下文和可见历史”，不是旧 shell 进程本身。

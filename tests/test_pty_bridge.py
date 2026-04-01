@@ -75,6 +75,22 @@ class PTYBridgeTest(unittest.TestCase):
         self.assertEqual(frame.text, "user@host:~$ ")
         self.assertEqual(frame.raw_text, "\x1b[32muser@host\x1b[0m:~$ ")
 
+    def test_read_frame_records_clean_text_alongside_raw_output(self) -> None:
+        events: list[tuple[str, dict[str, object]]] = []
+        bridge = PTYBridge(command=["/bin/sh"], event_writer=lambda event_type, data: events.append((event_type, data)))
+        bridge.master_fd = 123
+
+        with (
+            patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
+            patch("llm_tty.pty_bridge.select.select", return_value=([123], [], [])),
+            patch("llm_tty.pty_bridge.os.read", return_value=b"\x1b[32muser@host\x1b[0m:~$ "),
+        ):
+            bridge.read_frame(boundary_checker=lambda text: text if text.endswith(":~$ ") else "")
+
+        self.assertEqual(events[0][0], "tty.output")
+        self.assertEqual(events[0][1]["raw_text"], "\x1b[32muser@host\x1b[0m:~$ ")
+        self.assertEqual(events[0][1]["clean_text"], "user@host:~$ ")
+
     def test_control_socket_shutdown_causes_eof(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             socket_path = str(Path(tmpdir) / "pty-control.sock")

@@ -91,7 +91,7 @@ class PTYBridge:
 
             if self.master_fd in readable:
                 if not (chunk := self._read_master_chunk()): return self._frame_from_buffer(buffer, reason="eof")
-                self._record_event("tty.output", chunk)
+                self._record_output_event(chunk)
                 buffer.extend(chunk)
 
                 if boundary_checker and (boundary := boundary_checker(self._normalize(buffer))):
@@ -242,6 +242,17 @@ class PTYBridge:
         display_text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
         self._record_event("tty.input", data, display_chunk=display_text.encode("utf-8"))
         os.write(self.master_fd, data)
+
+    def _record_output_event(self, chunk: bytes) -> None:
+        if not self.event_writer or not chunk:
+            return
+        self.event_writer(
+            "tty.output",
+            {
+                "raw_text": chunk.decode("utf-8", errors="replace"),
+                "clean_text": self._normalize(bytearray(chunk)),
+            },
+        )
 
     def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
         if self.event_writer and chunk:

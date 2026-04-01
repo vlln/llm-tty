@@ -70,7 +70,7 @@ class FakeLLMReplyClient:
 
 
 class RuntimeTest(unittest.TestCase):
-    def test_record_bridge_event_tracks_tty_input_facts_for_current_turn(self) -> None:
+    def test_record_bridge_event_persists_tty_input_fact(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./bin/start-local.sh"],
@@ -95,11 +95,13 @@ class RuntimeTest(unittest.TestCase):
                     control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
                 runtime._record_bridge_event("tty.input", {"raw_text": 'tell "ready"\r\n'})
+                persisted = session_store.load_events()
                 runtime.close()
 
-        self.assertEqual(runtime._pending_turn_inputs, ['tell "ready"\r\n'])
+        self.assertEqual(persisted[-1]["type"], "tty.input")
+        self.assertEqual(persisted[-1]["data"]["raw_text"], 'tell "ready"\r\n')
 
-    def test_strip_pending_input_echo_uses_recorded_tty_input_facts(self) -> None:
+    def test_process_turn_keeps_shell_echo_in_context(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./bin/start-local.sh"],
@@ -123,44 +125,14 @@ class RuntimeTest(unittest.TestCase):
                     session_store=session_store,
                     control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
                 )
-                runtime._pending_turn_inputs = ['tell "ready"\r\n']
-                stripped = runtime._strip_pending_input_echo('tell "ready"\n\n')
-                runtime.close()
-
-        self.assertEqual(stripped, "")
-
-    def test_process_turn_filters_pure_submit_echo_from_context_using_tty_input_facts(self) -> None:
-        project_root = Path("/home/vlln/Project/llm-tty")
-        environment = EnvironmentSpec(
-            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
-            env={
-                "LLM_TTY_TELL_HOST": "127.0.0.1",
-                "LLM_TTY_TELL_PORT": "43123",
-                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
-            },
-            display_name="local",
-        )
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            session_store = SessionStore(Path(tmpdir), "runtime-test")
-            with (
-                patch("llm_tty.runtime.PTYBridge", FakeBridge),
-                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
-            ):
-                runtime = create_session_runtime(
-                    environment=environment,
-                    project_root=project_root,
-                    session_store=session_store,
-                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
-                )
-                runtime._pending_turn_inputs = ['tell "ready"\r\n']
                 runtime._read_turn = lambda expect_prompt: type("Turn", (), {"output": 'tell "ready"\n\n', "prompt": "user@host:~$ ", "exit_code": None})()  # type: ignore[assignment]
                 runtime._process_turn(expect_prompt=True)
                 messages = runtime.context.messages()
                 runtime.close()
 
-        self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[1]["role"], "user")
+        self.assertEqual(messages[1]["content"], 'tell "ready"\n\n')
 
     def test_create_session_runtime_rebinds_tell_server_for_launcher_environment(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
@@ -409,6 +381,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(startup_event["type"], "session.started")
         self.assertEqual(replay_event["type"], "tty.output")
         self.assertEqual(replay_event["data"]["raw_text"], "\x1b[32muser@host\x1b[0m:~$ ")
+        self.assertEqual(replay_event["data"]["clean_text"], "user@host:~$ ")
 
     def test_empty_prompt_sends_ready_command_before_llm_turn(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
