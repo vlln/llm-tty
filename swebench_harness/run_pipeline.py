@@ -30,7 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--run-id", help="Official SWE-bench evaluation run id. Defaults to llm-tty-<instance_id>.")
     parser.add_argument("--max-workers", default="1", help="Value forwarded to the official harness.")
     parser.add_argument("--timeout", help="Optional per-instance timeout in seconds for the official harness.")
-    parser.add_argument("--eval-mode", choices=("remote", "local-build"), default="remote", help='Official eval mode. "local-build" maps to "--namespace none".')
+    parser.add_argument("--eval-mode", choices=("auto", "remote", "local-build"), default="auto", help='Official eval mode. "auto" prefers local-build when Docker is available; "local-build" maps to "--namespace none".')
     parser.add_argument("--official-arg", action="append", default=[], help="Extra raw argument token forwarded to official_eval.py. Repeat as needed.")
     parser.add_argument("--skip-eval", action="store_true", help="Only prepare the instance and run the agent; do not invoke the official harness.")
     return parser.parse_args()
@@ -111,12 +111,13 @@ def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
 
 
 def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
+    eval_mode = resolve_eval_mode(args.eval_mode)
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
         "--instance-id", args.instance_id, "--dataset-name", args.dataset_name,
         "--split", args.split, "--output-dir", str(paths["work_dir"]),
     ]
-    if args.eval_mode == "local-build":
+    if eval_mode == "local-build":
         command.extend(["--namespace", "none"])
     return command
 
@@ -141,6 +142,7 @@ def build_jsonl_command(paths: dict[str, Path]) -> list[str]:
 
 
 def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
+    eval_mode = resolve_eval_mode(args.eval_mode)
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
         "--dataset-name", args.dataset_name, "--split", args.split,
@@ -149,9 +151,28 @@ def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]
         "--instance-id", args.instance_id, "--max-workers", str(args.max_workers),
     ]
     if args.timeout: command.extend(["--timeout", str(args.timeout)])
-    if args.eval_mode == "local-build": command.extend(["--namespace", "none"])
+    if eval_mode == "local-build": command.extend(["--namespace", "none"])
     command.extend(args.official_arg)
     return command
+
+
+def docker_is_available() -> bool:
+    try:
+        result = subprocess.run(
+            ["docker", "info"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
+
+
+def resolve_eval_mode(eval_mode: str) -> str:
+    if eval_mode != "auto":
+        return eval_mode
+    return "local-build" if docker_is_available() else "remote"
 
 
 def read_manifest(paths: dict[str, Path]) -> dict[str, object]:

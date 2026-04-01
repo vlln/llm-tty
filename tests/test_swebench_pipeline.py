@@ -14,9 +14,11 @@ from swebench_harness.run_pipeline import (
     build_prepare_command,
     build_run_instance_command,
     default_work_dir,
+    docker_is_available,
     iter_instances,
     load_dotenv,
     read_manifest,
+    resolve_eval_mode,
     resolve_list_limit,
     print_instance_list,
     main as run_pipeline_main,
@@ -82,6 +84,32 @@ class SwebenchPipelineTest(unittest.TestCase):
         self.assertIn("--split", official)
         self.assertIn("test", official)
 
+    def test_build_commands_resolve_auto_eval_mode_to_local_build_when_docker_is_available(self) -> None:
+        args = argparse.Namespace(
+            instance_id="demo__1",
+            work_dir="/tmp/demo",
+            dataset_name="princeton-nlp/SWE-bench_Lite",
+            split="test",
+            limit=50,
+            model_name="demo-model",
+            run_id="demo-run",
+            max_workers="1",
+            timeout=None,
+            eval_mode="auto",
+            official_arg=[],
+            skip_eval=False,
+        )
+        paths = build_paths(args.instance_id, args.work_dir)
+
+        with patch("swebench_harness.run_pipeline.docker_is_available", return_value=True):
+            prepare = build_prepare_command(args, paths)
+            official = build_official_eval_command(args, paths)
+
+        self.assertIn("--namespace", prepare)
+        self.assertIn("none", prepare)
+        self.assertIn("--namespace", official)
+        self.assertIn("none", official)
+
     def test_main_runs_prepare_agent_and_jsonl_when_skip_eval(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             manifest_path = Path(tmpdir) / "manifest.json"
@@ -94,6 +122,8 @@ class SwebenchPipelineTest(unittest.TestCase):
                     "demo__1",
                     "--work-dir",
                     tmpdir,
+                    "--eval-mode",
+                    "remote",
                     "--skip-eval",
                 ],
             ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run:
@@ -175,6 +205,22 @@ class SwebenchPipelineTest(unittest.TestCase):
 
     def test_resolve_list_limit_keeps_explicit_value(self) -> None:
         self.assertEqual(resolve_list_limit(123), 123)
+
+    def test_docker_is_available_returns_false_when_command_is_missing(self) -> None:
+        with patch("swebench_harness.run_pipeline.subprocess.run", side_effect=OSError):
+            self.assertFalse(docker_is_available())
+
+    def test_resolve_eval_mode_prefers_local_build_when_docker_is_available(self) -> None:
+        with patch("swebench_harness.run_pipeline.docker_is_available", return_value=True):
+            self.assertEqual(resolve_eval_mode("auto"), "local-build")
+
+    def test_resolve_eval_mode_falls_back_to_remote_when_docker_is_unavailable(self) -> None:
+        with patch("swebench_harness.run_pipeline.docker_is_available", return_value=False):
+            self.assertEqual(resolve_eval_mode("auto"), "remote")
+
+    def test_resolve_eval_mode_keeps_explicit_choice(self) -> None:
+        self.assertEqual(resolve_eval_mode("remote"), "remote")
+        self.assertEqual(resolve_eval_mode("local-build"), "local-build")
 
     def test_read_manifest_loads_prepared_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

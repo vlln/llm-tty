@@ -27,8 +27,7 @@
 ```bash
 python3 swebench_harness/run_pipeline.py \
   --instance-id psf__requests-2317 \
-  --run-id llm-tty-psf-2317 \
-  --eval-mode local-build
+  --run-id llm-tty-psf-2317
 ```
 
 这个总入口只做三步串联：
@@ -60,8 +59,11 @@ python3 swebench_harness/run_pipeline.py --list-instances --limit 200
 
 - `--instance-id`
 - `--run-id`
-- `--eval-mode remote|local-build`
+- `--eval-mode auto|remote|local-build`
 - `--skip-eval`
+
+`--eval-mode auto` 是默认值。
+如果本机 Docker 可用，总入口会优先走 `local-build`，让官方 harness 使用本地构建/本地缓存路径；只有在本机无法使用 Docker 时才回退到 `remote`。
 
 如果只想跑到 patch 导出为止，可以加 `--skip-eval`。
 如果必须传递更底层的官方参数，可以重复使用 `--official-arg`。
@@ -118,7 +120,7 @@ python3 swebench_harness/official_eval.py \
   --instance-id django__django-10914
 ```
 
-如果默认官方镜像拉取受到限流，可以切本地构建路径：
+如果你需要显式覆盖默认自动策略，可以强制切本地构建路径：
 
 ```bash
 python3 swebench_harness/official_eval.py \
