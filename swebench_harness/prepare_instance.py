@@ -19,6 +19,7 @@ ROWS_PAGE_SIZE = 100
 MAX_FETCH_RETRIES = 3
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CACHE_ROOT = PROJECT_ROOT / "swebench_harness" / "cache" / "repos"
+DATASET_CACHE_ROOT = PROJECT_ROOT / "swebench_harness" / "cache" / "datasets"
 
 
 def fetch_json(url: str) -> dict[str, object]:
@@ -37,21 +38,65 @@ def fetch_json(url: str) -> dict[str, object]:
     raise last_error
 
 
-def fetch_instance(*, dataset_name: str, split: str, instance_id: str) -> dict[str, object]:
+def dataset_cache_path(*, dataset_name: str, split: str) -> Path:
+    dataset_key = dataset_name.replace("/", "__")
+    split_key = split.replace("/", "__")
+    return DATASET_CACHE_ROOT / f"{dataset_key}__{split_key}.json"
+
+
+def load_cached_dataset_rows(*, dataset_name: str, split: str) -> list[dict[str, object]] | None:
+    cache_path = dataset_cache_path(dataset_name=dataset_name, split=split)
+    if not cache_path.exists():
+        return None
+    data = json.loads(cache_path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError(f"dataset cache is not a row list: {cache_path}")
+    rows: list[dict[str, object]] = []
+    for row in data:
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def write_dataset_rows_cache(*, dataset_name: str, split: str, rows: list[dict[str, object]]) -> None:
+    cache_path = dataset_cache_path(dataset_name=dataset_name, split=split)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def fetch_dataset_rows(*, dataset_name: str, split: str, prefer_cache: bool = True) -> list[dict[str, object]]:
+    cached_rows = load_cached_dataset_rows(dataset_name=dataset_name, split=split)
+    if cached_rows is not None and prefer_cache:
+        return cached_rows
+
     offset = 0
-    while True:
-        query = urllib.parse.urlencode({"dataset": dataset_name, "config": "default", "split": split, "offset": offset, "length": ROWS_PAGE_SIZE})
-        data = fetch_json(f"{DATASET_SERVER}/rows?{query}")
-        rows = data.get("rows", [])
-        if not isinstance(rows, list) or not rows:
-            break
-        for row in rows:
-            record = row.get("row", {})
-            if isinstance(record, dict) and record.get("instance_id") == instance_id:
-                return record
-        if len(rows) < ROWS_PAGE_SIZE:
-            break
-        offset += ROWS_PAGE_SIZE
+    rows_accumulated: list[dict[str, object]] = []
+    try:
+        while True:
+            query = urllib.parse.urlencode({"dataset": dataset_name, "config": "default", "split": split, "offset": offset, "length": ROWS_PAGE_SIZE})
+            data = fetch_json(f"{DATASET_SERVER}/rows?{query}")
+            rows = data.get("rows", [])
+            if not isinstance(rows, list) or not rows:
+                break
+            for row in rows:
+                if isinstance(row, dict):
+                    rows_accumulated.append(row)
+            if len(rows) < ROWS_PAGE_SIZE:
+                break
+            offset += ROWS_PAGE_SIZE
+        write_dataset_rows_cache(dataset_name=dataset_name, split=split, rows=rows_accumulated)
+        return rows_accumulated
+    except HTTPError:
+        if cached_rows is not None:
+            return cached_rows
+        raise
+
+
+def fetch_instance(*, dataset_name: str, split: str, instance_id: str) -> dict[str, object]:
+    for row in fetch_dataset_rows(dataset_name=dataset_name, split=split):
+        record = row.get("row", {})
+        if isinstance(record, dict) and record.get("instance_id") == instance_id:
+            return record
     raise ValueError(f"instance {instance_id!r} not found in {dataset_name}:{split}")
 
 

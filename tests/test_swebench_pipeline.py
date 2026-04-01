@@ -14,6 +14,7 @@ from swebench_harness.run_pipeline import (
     build_prepare_command,
     build_run_instance_command,
     default_work_dir,
+    iter_instances,
     load_dotenv,
     read_manifest,
     resolve_list_limit,
@@ -114,23 +115,35 @@ class SwebenchPipelineTest(unittest.TestCase):
                 self.assertEqual(os.environ["TEST_NEW"], "from_file")
 
     def test_print_instance_list_uses_first_problem_line(self) -> None:
-        rows = iter(
-            [
-                {
-                    "instance_id": "demo__1",
-                    "repo": "demo/repo",
-                    "problem_statement": "First line\nSecond line",
-                }
-            ]
-        )
         with (
-            patch("swebench_harness.run_pipeline.iter_instances", return_value=rows),
+            patch(
+                "swebench_harness.run_pipeline.fetch_dataset_rows",
+                return_value=[
+                    {
+                        "row": {
+                            "instance_id": "demo__1",
+                            "repo": "demo/repo",
+                            "problem_statement": "First line\nSecond line",
+                        }
+                    }
+                ],
+            ),
             patch("swebench_harness.run_pipeline.write_list_output") as mock_write,
         ):
             exit_code = print_instance_list(dataset_name="demo", split="test", limit=10)
 
         self.assertEqual(exit_code, 0)
         mock_write.assert_called_once_with(["demo__1\tdemo/repo\tFirst line"])
+
+    def test_iter_instances_reads_shared_dataset_cache_layer(self) -> None:
+        with patch(
+            "swebench_harness.run_pipeline.fetch_dataset_rows",
+            return_value=[{"row": {"instance_id": "demo__1"}}, {"row": {"instance_id": "demo__2"}}],
+        ) as mock_fetch:
+            records = list(iter_instances(dataset_name="demo", split="test"))
+
+        self.assertEqual(records, [{"instance_id": "demo__1"}, {"instance_id": "demo__2"}])
+        mock_fetch.assert_called_once_with(dataset_name="demo", split="test")
 
     def test_write_list_output_uses_stdout_when_not_a_tty(self) -> None:
         with patch("sys.stdout.isatty", return_value=False), patch("sys.stdout.write") as mock_write:

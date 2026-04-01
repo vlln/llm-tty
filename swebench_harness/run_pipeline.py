@@ -11,7 +11,7 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from swebench_harness.prepare_instance import DATASET_SERVER, ROWS_PAGE_SIZE, fetch_json
+from swebench_harness.prepare_instance import fetch_dataset_rows
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -49,19 +49,10 @@ def load_dotenv(dotenv_path: Path) -> None:
 
 
 def iter_instances(*, dataset_name: str, split: str):
-    offset = 0
-    while True:
-        query = f"dataset={dataset_name}&config=default&split={split}&offset={offset}&length={ROWS_PAGE_SIZE}"
-        rows = fetch_json(f"{DATASET_SERVER}/rows?{query}").get("rows", [])
-        if not isinstance(rows, list) or not rows:
-            return
-        for row in rows:
-            record = row.get("row", {})
-            if isinstance(record, dict):
-                yield record
-        if len(rows) < ROWS_PAGE_SIZE:
-            return
-        offset += ROWS_PAGE_SIZE
+    for row in fetch_dataset_rows(dataset_name=dataset_name, split=split):
+        record = row.get("row", {})
+        if isinstance(record, dict):
+            yield record
 
 
 def write_list_output(lines: list[str]) -> None:

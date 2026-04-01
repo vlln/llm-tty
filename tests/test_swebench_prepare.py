@@ -6,7 +6,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from swebench_harness.prepare_instance import clone_repo, fetch_instance, normalize_namespace, repo_cache_dir, resolve_official_env_image, write_agent_inputs
+from urllib.error import HTTPError
+
+from swebench_harness.prepare_instance import (
+    clone_repo,
+    dataset_cache_path,
+    fetch_dataset_rows,
+    fetch_instance,
+    normalize_namespace,
+    repo_cache_dir,
+    resolve_official_env_image,
+    write_agent_inputs,
+)
 
 
 class SwebenchPrepareTest(unittest.TestCase):
@@ -39,7 +50,9 @@ class SwebenchPrepareTest(unittest.TestCase):
             {"rows": [{"row": {"instance_id": "target__3", "repo": "demo/repo"}}]},
         ]
 
-        with patch("swebench_harness.prepare_instance.fetch_json", side_effect=pages) as mock_fetch:
+        with patch("swebench_harness.prepare_instance.load_cached_dataset_rows", return_value=None), patch(
+            "swebench_harness.prepare_instance.write_dataset_rows_cache"
+        ), patch("swebench_harness.prepare_instance.fetch_json", side_effect=pages) as mock_fetch:
             record = fetch_instance(
                 dataset_name="princeton-nlp/SWE-bench_Lite",
                 split="test",
@@ -50,6 +63,33 @@ class SwebenchPrepareTest(unittest.TestCase):
         self.assertEqual(mock_fetch.call_count, 2)
         self.assertIn("offset=0", mock_fetch.call_args_list[0].args[0])
         self.assertIn("offset=100", mock_fetch.call_args_list[1].args[0])
+
+    def test_fetch_dataset_rows_prefers_local_cache(self) -> None:
+        cached_rows = [{"row": {"instance_id": "cached__1", "repo": "demo/repo"}}]
+
+        with patch("swebench_harness.prepare_instance.load_cached_dataset_rows", return_value=cached_rows), patch(
+            "swebench_harness.prepare_instance.fetch_json"
+        ) as mock_fetch:
+            rows = fetch_dataset_rows(dataset_name="princeton-nlp/SWE-bench_Lite", split="test")
+
+        self.assertEqual(rows, cached_rows)
+        mock_fetch.assert_not_called()
+
+    def test_fetch_dataset_rows_falls_back_to_cache_after_http_error(self) -> None:
+        cached_rows = [{"row": {"instance_id": "cached__1", "repo": "demo/repo"}}]
+        http_error = HTTPError("https://example.com", 502, "Bad Gateway", hdrs=None, fp=None)
+
+        with patch("swebench_harness.prepare_instance.load_cached_dataset_rows", return_value=cached_rows), patch(
+            "swebench_harness.prepare_instance.fetch_json", side_effect=http_error
+        ):
+            rows = fetch_dataset_rows(dataset_name="princeton-nlp/SWE-bench_Lite", split="test", prefer_cache=False)
+
+        self.assertEqual(rows, cached_rows)
+
+    def test_dataset_cache_path_normalizes_dataset_and_split(self) -> None:
+        path = dataset_cache_path(dataset_name="princeton-nlp/SWE-bench_Lite", split="test")
+
+        self.assertTrue(str(path).endswith("swebench_harness/cache/datasets/princeton-nlp__SWE-bench_Lite__test.json"))
 
     def test_repo_cache_dir_normalizes_repo_name(self) -> None:
         cache_dir = repo_cache_dir("psf/requests")
