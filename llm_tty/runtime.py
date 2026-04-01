@@ -30,16 +30,17 @@ class SessionRuntime:
     bridge: PTYBridge
     current_prompt: str = ""
     requested_exit_code: int | None = None
+    _pending_turn_inputs: list[str] | None = None
 
     def complete_startup(self) -> int | None:
         if self.environment.interactive_startup:
             frame = self.bridge.handoff_stdio_until_boundary(self.detector.detect)
         else:
             frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
-            
-        self.bridge.set_event_writer(self.session_store.append_event)
+
+        self.bridge.set_event_writer(self._record_bridge_event)
         if not self.environment.interactive_startup and frame.raw_text:
-            self.session_store.append_event("tty.output", {"raw_text": frame.raw_text})
+            self._record_bridge_event("tty.output", {"raw_text": frame.raw_text})
         self.current_prompt = frame.boundary or self.detector.detect(frame.text)
         
         return self._finish(self.bridge.wait()) if frame.reason == "eof" else None
@@ -60,6 +61,13 @@ class SessionRuntime:
     def request_stop(self, exit_code: int = 0) -> None:
         self.requested_exit_code = exit_code
         self.bridge.terminate()
+
+    def _record_bridge_event(self, event_type: str, data: dict[str, object]) -> None:
+        self.session_store.append_event(event_type, data)
+        if event_type == "tty.input" and isinstance(data.get("raw_text"), str):
+            if self._pending_turn_inputs is None:
+                self._pending_turn_inputs = []
+            self._pending_turn_inputs.append(str(data["raw_text"]))
 
     def _run_loop(self, prompt: str, *, use_ready_command: bool) -> int:
         if (answer := prompt.strip()) == "/exit":
@@ -88,8 +96,10 @@ class SessionRuntime:
     def _process_turn(self, expect_prompt: bool) -> int | None:
         turn = self._read_turn(expect_prompt)
         self.current_prompt = turn.prompt
-        if turn.output.strip():
-            self.context.append("user", turn.output)
+        context_output = self._strip_pending_input_echo(turn.output)
+        if context_output.strip():
+            self.context.append("user", context_output)
+        self._pending_turn_inputs = []
         return self._finish(turn.exit_code) if turn.exit_code is not None else None
 
     def _read_turn(self, expect_prompt: bool) -> TurnResult:
@@ -141,6 +151,20 @@ class SessionRuntime:
     def _control_bytes(reply: str) -> bytes | None:
         normalized = reply.strip().upper().replace(" ", "").replace("-", "")
         return {"CTRLC": b"\x03", "^C": b"\x03", "CTRLD": b"\x04", "^D": b"\x04", "CTRLZ": b"\x1a", "^Z": b"\x1a"}.get(normalized)
+
+    def _strip_pending_input_echo(self, output: str) -> str:
+        if not output or not self._pending_turn_inputs:
+            return output
+        expected = "".join(
+            part.replace("\r\n", "\n").replace("\r", "\n")
+            for part in self._pending_turn_inputs
+        )
+        if not output.startswith(expected):
+            return output
+        remainder = output[len(expected):]
+        if remainder.startswith("\n"):
+            remainder = remainder[1:]
+        return remainder
 
 def create_session_runtime(
     *,
