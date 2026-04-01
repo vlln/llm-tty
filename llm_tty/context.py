@@ -21,6 +21,7 @@ class ContextManager:
         self._session_store = session_store
         self._messages: list[dict[str, str]] = []
         self._anchor_count = max(1, len(initial_messages))
+        self._first_user_pinned = any(msg["role"] == "user" for msg in initial_messages[: self._anchor_count])
         if initial_messages_persisted:
             self._messages = [{"role": msg["role"], "content": msg["content"]} for msg in initial_messages if msg["content"].strip()]
         else:
@@ -33,6 +34,9 @@ class ContextManager:
     def append(self, role: str, text: str) -> None:
         if text.strip():
             self._messages.append({"role": role, "content": text})
+            if role == "user" and not self._first_user_pinned and len(self._messages) == self._anchor_count + 1:
+                self._anchor_count += 1
+                self._first_user_pinned = True
             self._session_store.append_context(role, text)
 
     def compact_if_needed(self) -> None:

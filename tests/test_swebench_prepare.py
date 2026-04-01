@@ -66,9 +66,20 @@ class SwebenchPrepareTest(unittest.TestCase):
 
         ensure_cache.assert_called_once_with(repo="psf/requests", cache_dir=cache_dir)
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(commands[0], ["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)])
-        self.assertEqual(commands[1], ["git", "-C", str(repo_dir), "remote", "set-url", "origin", "https://github.com/psf/requests.git"])
-        self.assertEqual(commands[2], ["git", "-C", str(repo_dir), "checkout", "-q", "abc123"])
+        self.assertEqual(
+            commands[0],
+            [
+                "git",
+                "clone",
+                "--no-checkout",
+                "--reference-if-able",
+                str(cache_dir),
+                "--dissociate",
+                "https://github.com/psf/requests.git",
+                str(repo_dir),
+            ],
+        )
+        self.assertEqual(commands[1], ["git", "-C", str(repo_dir), "checkout", "-q", "abc123"])
 
     def test_normalize_namespace_treats_none_string_as_disabled(self) -> None:
         self.assertIsNone(normalize_namespace("none"))

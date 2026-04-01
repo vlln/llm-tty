@@ -9,4 +9,11 @@ Keep:
 - The tests already run and their results
 - Any unresolved blockers
 
+Output a short structured summary with exactly these headings:
+- Task
+- Findings
+- Changes
+- Verification
+- Blockers
+
 Do not keep polite filler, repeated logs, or long verbatim terminal output.

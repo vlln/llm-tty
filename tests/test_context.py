@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from llm_tty.context import ContextManager
+from llm_tty.session_store import SessionStore
+
+
+class ContextManagerTest(unittest.TestCase):
+    def test_compaction_keeps_first_user_task_as_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "context-test")
+            context = ContextManager(
+                summarize_fn=lambda msgs: "compressed",
+                session_store=session_store,
+                initial_messages=[{"role": "system", "content": "system"}],
+                threshold_chars=1,
+                keep_last_messages=1,
+            )
+            context.append("user", "original task")
+            context.append("assistant", "step 1")
+            context.append("user", "step 2")
+
+            context.compact_if_needed()
+            messages = context.messages()
+
+        self.assertEqual(messages[0], {"role": "system", "content": "system"})
+        self.assertEqual(messages[1], {"role": "user", "content": "original task"})
+        self.assertEqual(messages[2], {"role": "user", "content": "[Summary]\ncompressed"})
+        self.assertEqual(messages[3], {"role": "user", "content": "step 2"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -71,8 +71,21 @@ def clone_repo(*, repo: str, base_commit: str, repo_dir: Path, cache_dir: Path |
     repo_dir.parent.mkdir(parents=True, exist_ok=True)
     if cache_dir is not None:
         ensure_repo_cache(repo=repo, cache_dir=cache_dir)
-        subprocess.run(["git", "clone", "--shared", "--no-checkout", str(cache_dir), str(repo_dir)], check=True, text=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo_dir), "remote", "set-url", "origin", f"https://github.com/{repo}.git"], check=True)
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "--no-checkout",
+                "--reference-if-able",
+                str(cache_dir),
+                "--dissociate",
+                f"https://github.com/{repo}.git",
+                str(repo_dir),
+            ],
+            check=True,
+            text=True,
+            capture_output=True,
+        )
     else:
         subprocess.run(["git", "clone", "--filter=blob:none", f"https://github.com/{repo}.git", str(repo_dir)], check=True, text=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo_dir), "checkout", "-q", base_commit], check=True)
