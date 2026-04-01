@@ -9,7 +9,7 @@ Keep:
 - The tests already run and their results
 - Any unresolved blockers
 
-Output a short structured summary with exactly these headings:
+Output a structured summary with exactly these headings:
 - Task
 - Findings
 - Changes
