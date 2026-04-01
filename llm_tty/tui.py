@@ -87,6 +87,8 @@ class TUI:
                         self._request = None
                         raise KeyboardInterrupt
                     elif byte == 0x0D:  # Enter
+                        if not buffer:
+                            continue
                         self._clear_reply_buffer(stdout_fd)
                         self._tell_hub.submit_reply(self._request, buffer)
                         self._request = None
