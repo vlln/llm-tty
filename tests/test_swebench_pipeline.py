@@ -16,6 +16,7 @@ from swebench_harness.run_pipeline import (
     default_work_dir,
     load_dotenv,
     read_manifest,
+    resolve_list_limit,
     print_instance_list,
     main as run_pipeline_main,
     write_list_output,
@@ -146,6 +147,21 @@ class SwebenchPipelineTest(unittest.TestCase):
             write_list_output(["a", "b"])
 
         mock_run.assert_called_once_with(["less", "-FRX"], input="a\nb\n", text=True, check=True)
+
+    def test_resolve_list_limit_defaults_to_all_instances_for_tty(self) -> None:
+        with patch("sys.stdout.isatty", return_value=True):
+            limit = resolve_list_limit(None)
+
+        self.assertEqual(limit, os.sys.maxsize)
+
+    def test_resolve_list_limit_defaults_to_50_for_non_tty(self) -> None:
+        with patch("sys.stdout.isatty", return_value=False):
+            limit = resolve_list_limit(None)
+
+        self.assertEqual(limit, 50)
+
+    def test_resolve_list_limit_keeps_explicit_value(self) -> None:
+        self.assertEqual(resolve_list_limit(123), 123)
 
     def test_read_manifest_loads_prepared_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

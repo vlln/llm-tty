@@ -22,7 +22,7 @@ def parse_args() -> argparse.Namespace:
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--instance-id", help="SWE-bench instance id.")
     target.add_argument("--list-instances", action="store_true", help="List available instances for the selected dataset and exit.")
-    parser.add_argument("--limit", type=int, default=50, help="Maximum number of instances printed by --list-instances.")
+    parser.add_argument("--limit", type=int, help="Maximum number of instances printed by --list-instances. Defaults to all instances in an interactive terminal and 50 otherwise.")
     parser.add_argument("--work-dir", help="Working directory for prepared repo, exported patch, and predictions. Defaults to a fresh directory under swebench_harness/runs/.")
     parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
     parser.add_argument("--split", default="test", help="Dataset split.")
@@ -87,6 +87,12 @@ def print_instance_list(*, dataset_name: str, split: str, limit: int) -> int:
         lines.append(f"{record['instance_id']}\t{record['repo']}\t{title}")
     write_list_output(lines)
     return 0
+
+
+def resolve_list_limit(limit: int | None) -> int:
+    if limit is not None:
+        return limit
+    return sys.maxsize if sys.stdout.isatty() else 50
 
 
 def default_work_dir(instance_id: str) -> Path:
@@ -165,7 +171,11 @@ def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
     args = parse_args()
     if args.list_instances:
-        return print_instance_list(dataset_name=args.dataset_name, split=args.split, limit=args.limit)
+        return print_instance_list(
+            dataset_name=args.dataset_name,
+            split=args.split,
+            limit=resolve_list_limit(args.limit),
+        )
 
     paths = build_paths(args.instance_id, args.work_dir)
     paths["work_dir"].mkdir(parents=True, exist_ok=True)
