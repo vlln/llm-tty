@@ -63,7 +63,12 @@ python3 swebench_harness/run_pipeline.py --list-instances --limit 200
 - `--skip-eval`
 
 `--eval-mode auto` 是默认值。
-如果本机 Docker 可用，总入口会优先走 `local-build`，让官方 harness 使用本地构建/本地缓存路径；只有在本机无法使用 Docker 时才回退到 `remote`。
+总入口会优先检查这次实例对应的官方 image key 是否已经存在于本机 Docker：
+
+- 如果命中本地 `local-build` 路径下的 image tag，就直接走 `local-build`
+- 如果命中本地 `remote` namespace 路径下的 image tag，就直接走 `remote`
+- 如果本地没有命中任何现成 image，但本机 Docker 可用，就回退到 `local-build`
+- 只有在本机无法使用 Docker 时才回退到 `remote`
 
 如果只想跑到 patch 导出为止，可以加 `--skip-eval`。
 如果必须传递更底层的官方参数，可以重复使用 `--official-arg`。

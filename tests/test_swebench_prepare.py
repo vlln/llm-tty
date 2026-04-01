@@ -16,6 +16,7 @@ from swebench_harness.prepare_instance import (
     normalize_namespace,
     repo_cache_dir,
     resolve_official_env_image,
+    resolve_official_image_keys,
     write_agent_inputs,
 )
 
@@ -137,12 +138,32 @@ class SwebenchPrepareTest(unittest.TestCase):
 
         class Spec:
             env_image_key = "sweb.env.x86_64.demo:latest"
+            instance_image_key = "sweb.eval.x86_64.demo__1:latest"
 
         module = type("DockerBuildModule", (), {"get_test_specs_from_dataset": staticmethod(lambda dataset, namespace=None: [Spec()])})()
         with patch("swebench_harness.prepare_instance.importlib.import_module", return_value=module):
             image = resolve_official_env_image(instance=instance, namespace="none")
 
         self.assertEqual(image, "sweb.env.x86_64.demo:latest")
+
+    def test_resolve_official_image_keys_reads_both_env_and_instance_keys(self) -> None:
+        instance = {"instance_id": "demo__1"}
+
+        class Spec:
+            env_image_key = "sweb.env.x86_64.demo:latest"
+            instance_image_key = "sweb.eval.x86_64.demo__1:latest"
+
+        module = type("DockerBuildModule", (), {"get_test_specs_from_dataset": staticmethod(lambda dataset, namespace=None: [Spec()])})()
+        with patch("swebench_harness.prepare_instance.importlib.import_module", return_value=module):
+            keys = resolve_official_image_keys(instance=instance, namespace="none")
+
+        self.assertEqual(
+            keys,
+            {
+                "env_image": "sweb.env.x86_64.demo:latest",
+                "instance_image": "sweb.eval.x86_64.demo__1:latest",
+            },
+        )
 
 
 if __name__ == "__main__":

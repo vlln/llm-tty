@@ -155,6 +155,10 @@ def normalize_namespace(namespace: str | None) -> str | None:
 
 
 def resolve_official_env_image(*, instance: dict[str, object], namespace: str | None) -> str | None:
+    return resolve_official_image_keys(instance=instance, namespace=namespace)["env_image"]
+
+
+def resolve_official_image_keys(*, instance: dict[str, object], namespace: str | None) -> dict[str, str]:
     try:
         docker_build = importlib.import_module("swebench.harness.docker_build")
         get_test_specs_from_dataset = getattr(docker_build, "get_test_specs_from_dataset")
@@ -165,9 +169,12 @@ def resolve_official_env_image(*, instance: dict[str, object], namespace: str | 
     if not specs:
         raise RuntimeError(f"official SWE-bench harness returned no test spec for instance {instance.get('instance_id')!r}")
     env_image = getattr(specs[0], "env_image_key", None)
+    instance_image = getattr(specs[0], "instance_image_key", None)
     if not env_image:
         raise RuntimeError(f"official SWE-bench harness returned no env image key for instance {instance.get('instance_id')!r}")
-    return str(env_image)
+    if not instance_image:
+        raise RuntimeError(f"official SWE-bench harness returned no instance image key for instance {instance.get('instance_id')!r}")
+    return {"env_image": str(env_image), "instance_image": str(instance_image)}
 
 
 def parse_args() -> argparse.Namespace:

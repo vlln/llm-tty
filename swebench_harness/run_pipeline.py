@@ -11,7 +11,7 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from swebench_harness.prepare_instance import fetch_dataset_rows
+from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance, resolve_official_image_keys
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -111,7 +111,12 @@ def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
 
 
 def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
-    eval_mode = resolve_eval_mode(args.eval_mode)
+    eval_mode = resolve_eval_mode(
+        args.eval_mode,
+        dataset_name=args.dataset_name,
+        split=args.split,
+        instance_id=args.instance_id,
+    )
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
         "--instance-id", args.instance_id, "--dataset-name", args.dataset_name,
@@ -142,7 +147,12 @@ def build_jsonl_command(paths: dict[str, Path]) -> list[str]:
 
 
 def build_official_eval_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
-    eval_mode = resolve_eval_mode(args.eval_mode)
+    eval_mode = resolve_eval_mode(
+        args.eval_mode,
+        dataset_name=args.dataset_name,
+        split=args.split,
+        instance_id=args.instance_id,
+    )
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
         "--dataset-name", args.dataset_name, "--split", args.split,
@@ -169,10 +179,40 @@ def docker_is_available() -> bool:
     return result.returncode == 0
 
 
-def resolve_eval_mode(eval_mode: str) -> str:
+def docker_image_exists(image_key: str) -> bool:
+    try:
+        result = subprocess.run(
+            ["docker", "image", "inspect", image_key],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
+
+
+def resolve_eval_mode(eval_mode: str, *, dataset_name: str | None = None, split: str | None = None, instance_id: str | None = None) -> str:
     if eval_mode != "auto":
         return eval_mode
-    return "local-build" if docker_is_available() else "remote"
+    if not docker_is_available():
+        return "remote"
+    if not dataset_name or not split or not instance_id:
+        return "local-build"
+
+    try:
+        instance = fetch_instance(dataset_name=dataset_name, split=split, instance_id=instance_id)
+        local_keys = resolve_official_image_keys(instance=instance, namespace="none")
+        if docker_image_exists(local_keys["instance_image"]) or docker_image_exists(local_keys["env_image"]):
+            return "local-build"
+
+        remote_keys = resolve_official_image_keys(instance=instance, namespace="swebench")
+        if docker_image_exists(remote_keys["instance_image"]) or docker_image_exists(remote_keys["env_image"]):
+            return "remote"
+    except Exception:
+        return "local-build"
+
+    return "local-build"
 
 
 def read_manifest(paths: dict[str, Path]) -> dict[str, object]:

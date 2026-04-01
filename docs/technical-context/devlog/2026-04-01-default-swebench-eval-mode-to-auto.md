@@ -5,7 +5,9 @@ The SWE-bench pipeline required callers to choose `remote` or `local-build` up f
 ## Resolution
 
 - `run_pipeline.py` now defaults `--eval-mode` to `auto`.
-- `auto` resolves to `local-build` when Docker is available on the current machine.
+- `auto` first resolves the official image keys for the selected instance under both the local-build and remote-namespace paths.
+- If a matching local Docker image already exists, the wrapper picks the corresponding mode automatically.
+- If no cached image matches but Docker is available, `auto` falls back to `local-build`.
 - `auto` falls back to `remote` only when Docker is not available.
 - Explicit `remote` and `local-build` modes remain available as overrides.
 

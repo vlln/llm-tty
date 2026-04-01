@@ -15,6 +15,7 @@ from swebench_harness.run_pipeline import (
     build_run_instance_command,
     default_work_dir,
     docker_is_available,
+    docker_image_exists,
     iter_instances,
     load_dotenv,
     read_manifest,
@@ -101,7 +102,18 @@ class SwebenchPipelineTest(unittest.TestCase):
         )
         paths = build_paths(args.instance_id, args.work_dir)
 
-        with patch("swebench_harness.run_pipeline.docker_is_available", return_value=True):
+        with (
+            patch("swebench_harness.run_pipeline.docker_is_available", return_value=True),
+            patch("swebench_harness.run_pipeline.fetch_instance", return_value={"instance_id": "demo__1"}),
+            patch(
+                "swebench_harness.run_pipeline.resolve_official_image_keys",
+                side_effect=[
+                    {"env_image": "sweb.env.x86_64.demo:latest", "instance_image": "sweb.eval.x86_64.demo__1:latest"},
+                    {"env_image": "swebench/sweb.env.x86_64.demo:latest", "instance_image": "swebench/sweb.eval.x86_64.demo_1776_1:latest"},
+                ],
+            ),
+            patch("swebench_harness.run_pipeline.docker_image_exists", return_value=False),
+        ):
             prepare = build_prepare_command(args, paths)
             official = build_official_eval_command(args, paths)
 
@@ -210,13 +222,55 @@ class SwebenchPipelineTest(unittest.TestCase):
         with patch("swebench_harness.run_pipeline.subprocess.run", side_effect=OSError):
             self.assertFalse(docker_is_available())
 
-    def test_resolve_eval_mode_prefers_local_build_when_docker_is_available(self) -> None:
-        with patch("swebench_harness.run_pipeline.docker_is_available", return_value=True):
-            self.assertEqual(resolve_eval_mode("auto"), "local-build")
+    def test_docker_image_exists_returns_false_when_command_is_missing(self) -> None:
+        with patch("swebench_harness.run_pipeline.subprocess.run", side_effect=OSError):
+            self.assertFalse(docker_image_exists("demo:image"))
+
+    def test_resolve_eval_mode_prefers_local_cached_image_when_available(self) -> None:
+        with (
+            patch("swebench_harness.run_pipeline.docker_is_available", return_value=True),
+            patch("swebench_harness.run_pipeline.fetch_instance", return_value={"instance_id": "demo__1"}),
+            patch(
+                "swebench_harness.run_pipeline.resolve_official_image_keys",
+                return_value={"env_image": "sweb.env.x86_64.demo:latest", "instance_image": "sweb.eval.x86_64.demo__1:latest"},
+            ),
+            patch("swebench_harness.run_pipeline.docker_image_exists", side_effect=[True]),
+        ):
+            self.assertEqual(resolve_eval_mode("auto", dataset_name="demo", split="test", instance_id="demo__1"), "local-build")
+
+    def test_resolve_eval_mode_prefers_remote_cached_image_when_local_one_is_absent(self) -> None:
+        with (
+            patch("swebench_harness.run_pipeline.docker_is_available", return_value=True),
+            patch("swebench_harness.run_pipeline.fetch_instance", return_value={"instance_id": "demo__1"}),
+            patch(
+                "swebench_harness.run_pipeline.resolve_official_image_keys",
+                side_effect=[
+                    {"env_image": "sweb.env.x86_64.demo:latest", "instance_image": "sweb.eval.x86_64.demo__1:latest"},
+                    {"env_image": "swebench/sweb.env.x86_64.demo:latest", "instance_image": "swebench/sweb.eval.x86_64.demo_1776_1:latest"},
+                ],
+            ),
+            patch("swebench_harness.run_pipeline.docker_image_exists", side_effect=[False, False, True]),
+        ):
+            self.assertEqual(resolve_eval_mode("auto", dataset_name="demo", split="test", instance_id="demo__1"), "remote")
 
     def test_resolve_eval_mode_falls_back_to_remote_when_docker_is_unavailable(self) -> None:
         with patch("swebench_harness.run_pipeline.docker_is_available", return_value=False):
-            self.assertEqual(resolve_eval_mode("auto"), "remote")
+            self.assertEqual(resolve_eval_mode("auto", dataset_name="demo", split="test", instance_id="demo__1"), "remote")
+
+    def test_resolve_eval_mode_falls_back_to_local_build_when_no_cached_image_matches(self) -> None:
+        with (
+            patch("swebench_harness.run_pipeline.docker_is_available", return_value=True),
+            patch("swebench_harness.run_pipeline.fetch_instance", return_value={"instance_id": "demo__1"}),
+            patch(
+                "swebench_harness.run_pipeline.resolve_official_image_keys",
+                side_effect=[
+                    {"env_image": "sweb.env.x86_64.demo:latest", "instance_image": "sweb.eval.x86_64.demo__1:latest"},
+                    {"env_image": "swebench/sweb.env.x86_64.demo:latest", "instance_image": "swebench/sweb.eval.x86_64.demo_1776_1:latest"},
+                ],
+            ),
+            patch("swebench_harness.run_pipeline.docker_image_exists", side_effect=[False, False, False, False]),
+        ):
+            self.assertEqual(resolve_eval_mode("auto", dataset_name="demo", split="test", instance_id="demo__1"), "local-build")
 
     def test_resolve_eval_mode_keeps_explicit_choice(self) -> None:
         self.assertEqual(resolve_eval_mode("remote"), "remote")
