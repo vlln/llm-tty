@@ -18,6 +18,7 @@ from swebench_harness.run_pipeline import (
     read_manifest,
     print_instance_list,
     main as run_pipeline_main,
+    write_list_output,
 )
 
 
@@ -121,11 +122,30 @@ class SwebenchPipelineTest(unittest.TestCase):
                 }
             ]
         )
-        with patch("swebench_harness.run_pipeline.iter_instances", return_value=rows), patch("builtins.print") as mock_print:
+        with (
+            patch("swebench_harness.run_pipeline.iter_instances", return_value=rows),
+            patch("swebench_harness.run_pipeline.write_list_output") as mock_write,
+        ):
             exit_code = print_instance_list(dataset_name="demo", split="test", limit=10)
 
         self.assertEqual(exit_code, 0)
-        mock_print.assert_called_once_with("demo__1\tdemo/repo\tFirst line")
+        mock_write.assert_called_once_with(["demo__1\tdemo/repo\tFirst line"])
+
+    def test_write_list_output_uses_stdout_when_not_a_tty(self) -> None:
+        with patch("sys.stdout.isatty", return_value=False), patch("sys.stdout.write") as mock_write:
+            write_list_output(["a", "b"])
+
+        mock_write.assert_called_once_with("a\nb\n")
+
+    def test_write_list_output_uses_pager_when_stdout_is_a_tty(self) -> None:
+        with (
+            patch("sys.stdout.isatty", return_value=True),
+            patch.dict(os.environ, {"PAGER": "less -FRX"}, clear=False),
+            patch("swebench_harness.run_pipeline.subprocess.run") as mock_run,
+        ):
+            write_list_output(["a", "b"])
+
+        mock_run.assert_called_once_with(["less", "-FRX"], input="a\nb\n", text=True, check=True)
 
     def test_read_manifest_loads_prepared_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

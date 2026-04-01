@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 from datetime import datetime
@@ -63,11 +64,28 @@ def iter_instances(*, dataset_name: str, split: str):
         offset += ROWS_PAGE_SIZE
 
 
+def write_list_output(lines: list[str]) -> None:
+    text = "\n".join(lines)
+    if text:
+        text += "\n"
+    if not sys.stdout.isatty():
+        sys.stdout.write(text)
+        return
+
+    pager = os.environ.get("PAGER", "less -FRX")
+    try:
+        subprocess.run(shlex.split(pager), input=text, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        sys.stdout.write(text)
+
+
 def print_instance_list(*, dataset_name: str, split: str, limit: int) -> int:
+    lines: list[str] = []
     for count, record in enumerate(iter_instances(dataset_name=dataset_name, split=split)):
         if count >= limit: break
         title = str(record.get("problem_statement", "")).splitlines()[0]
-        print(f"{record['instance_id']}\t{record['repo']}\t{title}")
+        lines.append(f"{record['instance_id']}\t{record['repo']}\t{title}")
+    write_list_output(lines)
     return 0
 
 
