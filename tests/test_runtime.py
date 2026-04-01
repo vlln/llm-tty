@@ -509,5 +509,42 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(turn.exit_code, 0)
 
+    def test_read_turn_waits_for_prompt_when_prompt_is_expected(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                frames = iter(
+                    [
+                        Frame(text='tell "startup"\n', reason="idle"),
+                        Frame(text="user@host:~$ ", reason="boundary", boundary="user@host:~$ "),
+                    ]
+                )
+                runtime.bridge.read_frame = lambda boundary_checker=None: next(frames)  # type: ignore[assignment]
+                turn = runtime._read_turn(expect_prompt=True)
+                runtime.close()
+
+        self.assertEqual(turn.output, 'tell "startup"\n\nuser@host:~$ ')
+        self.assertEqual(turn.prompt, "user@host:~$ ")
+
 if __name__ == "__main__":
     unittest.main()

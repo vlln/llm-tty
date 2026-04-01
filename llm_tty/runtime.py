@@ -114,7 +114,7 @@ class SessionRuntime:
                     break
             if frame.reason == "eof":
                 break
-            if frame.reason == "idle" and (not expect_prompt or any(p.strip() for p in chunks)):
+            if frame.reason == "idle" and not expect_prompt:
                 break
                 
         return TurnResult(
