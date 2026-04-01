@@ -2,18 +2,18 @@
 
 ## Decision
 
-`llm-tty` no longer renders or persists synthetic `tty.input` events, and it no longer strips shell submit echo inside `PTYBridge`.
+`llm-tty` no longer renders synthetic `tty.input` in the default UI, and it no longer strips shell submit echo inside `PTYBridge`.
 
 ## What Changed
 
-- removed `tty.input` event emission from `PTYBridge`
+- stopped rendering `tty.input` in the default UI and replay path
 - removed submit echo stripping state and logic from `PTYBridge`
 - `TUI`, print mode, and resume replay now consume only environment `tty.output` plus `runtime.error`
 - updated tests and README to reflect the narrower PTY boundary
 
 ## Rationale
 
-Synthetic input rendering and submit echo stripping both depended on assumptions about how a shell echoes submitted commands.
+Synthetic input rendering in the default UI and submit echo stripping both depended on assumptions about how a shell echoes submitted commands.
 Those assumptions do not belong in the PTY core.
 
 The PTY layer now acts as a narrower transport boundary:

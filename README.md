@@ -87,7 +87,7 @@ tell "请提供下一步目标"
 - `Ctrl+J` 插入换行
 - 输入框首行显示 `> `，续行按该前缀对齐
 
-用户输入不会伪造为控制事件；最终进入 `stream` 的只是前台程序自己的真实输出。
+用户输入不会伪造为控制事件；当前事件流中仍会保留 `tty.input` 事实记录，但默认显示层只回放环境真实输出。
 
 ## 快速开始
 
@@ -218,7 +218,7 @@ python3 -m llm_tty.main \
 
 - `events.jsonl`
   - 执行事实流
-  - 当前只包含 `session.started`、`runtime.error`、`session.ended`、`tty.output`
+  - 当前只包含 `session.started`、`runtime.error`、`session.ended`、`tty.input`、`tty.output`
 - `trajectory/context.jsonl`
   - 当前活跃上下文
   - 供后续 completion / compact 使用

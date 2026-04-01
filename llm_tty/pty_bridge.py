@@ -239,6 +239,8 @@ class PTYBridge:
 
     def _send(self, data: bytes, submit: bool) -> None:
         if not data or self.master_fd is None: return
+        display_text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+        self._record_event("tty.input", data, display_chunk=display_text.encode("utf-8"))
         os.write(self.master_fd, data)
 
     def _record_event(self, event_type: str, chunk: bytes, display_chunk: bytes | None = None) -> None:
