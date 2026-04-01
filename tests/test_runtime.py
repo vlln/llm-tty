@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from llm_tty.environment import EnvironmentSpec
 from llm_tty.pty_bridge import Frame
-from llm_tty.runtime import create_session_runtime
+from llm_tty.runtime import SessionRuntime, create_session_runtime
 from llm_tty.session_store import SessionStore
 
 
@@ -70,6 +70,50 @@ class FakeLLMReplyClient:
 
 
 class RuntimeTest(unittest.TestCase):
+    def test_strip_leading_submit_echo_removes_exact_leading_echo_from_context_output(self) -> None:
+        self.assertEqual(
+            SessionRuntime._strip_leading_submit_echo('tell "ready"\n\n', 'tell "ready"'),
+            "\n",
+        )
+
+    def test_strip_leading_submit_echo_keeps_nonmatching_output(self) -> None:
+        self.assertEqual(
+            SessionRuntime._strip_leading_submit_echo("real output\n", 'tell "ready"'),
+            "real output\n",
+        )
+
+    def test_process_turn_does_not_append_pure_submit_echo_to_context(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                runtime._read_turn = lambda expect_prompt: type("Turn", (), {"output": 'tell "ready"\n\n', "prompt": "user@host:~$ ", "exit_code": None})()  # type: ignore[assignment]
+                runtime._process_turn(expect_prompt=True, submitted_text='tell "ready"')
+                messages = runtime.context.messages()
+                runtime.close()
+
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["role"], "system")
+
     def test_create_session_runtime_rebinds_tell_server_for_launcher_environment(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(

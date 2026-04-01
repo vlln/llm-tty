@@ -70,7 +70,7 @@ class SessionRuntime:
         elif use_ready_command and self.environment.ready_command is not None:
             self.context.append("assistant", self.environment.ready_command)
             self.bridge.send_text(self.environment.ready_command)
-            if (exit_code := self._process_turn(expect_prompt=True)) is not None:
+            if (exit_code := self._process_turn(expect_prompt=True, submitted_text=self.environment.ready_command)) is not None:
                 return exit_code
 
         while True:
@@ -79,17 +79,20 @@ class SessionRuntime:
             
             if control := self._control_bytes(reply):
                 self.bridge.send_bytes(control)
+                submitted_text = None
             else:
                 self.bridge.send_text(reply)
+                submitted_text = reply
 
-            if (exit_code := self._process_turn(expect_prompt=True)) is not None:
+            if (exit_code := self._process_turn(expect_prompt=True, submitted_text=submitted_text)) is not None:
                 return exit_code
 
-    def _process_turn(self, expect_prompt: bool) -> int | None:
+    def _process_turn(self, expect_prompt: bool, submitted_text: str | None = None) -> int | None:
         turn = self._read_turn(expect_prompt)
         self.current_prompt = turn.prompt
-        if turn.output.strip():
-            self.context.append("user", turn.output)
+        context_output = self._strip_leading_submit_echo(turn.output, submitted_text)
+        if context_output.strip():
+            self.context.append("user", context_output)
         return self._finish(turn.exit_code) if turn.exit_code is not None else None
 
     def _read_turn(self, expect_prompt: bool) -> TurnResult:
@@ -141,6 +144,18 @@ class SessionRuntime:
     def _control_bytes(reply: str) -> bytes | None:
         normalized = reply.strip().upper().replace(" ", "").replace("-", "")
         return {"CTRLC": b"\x03", "^C": b"\x03", "CTRLD": b"\x04", "^D": b"\x04", "CTRLZ": b"\x1a", "^Z": b"\x1a"}.get(normalized)
+
+    @staticmethod
+    def _strip_leading_submit_echo(output: str, submitted_text: str | None) -> str:
+        if not output or not submitted_text:
+            return output
+        normalized_submit = submitted_text.replace("\r\n", "\n").replace("\r", "\n")
+        if not output.startswith(normalized_submit):
+            return output
+        remainder = output[len(normalized_submit):]
+        if remainder.startswith("\n"):
+            remainder = remainder[1:]
+        return remainder
 
 def create_session_runtime(
     *,
