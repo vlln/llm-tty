@@ -20,6 +20,5 @@ class PromptDetector:
     def detect(self, text: str) -> str:
         for line in reversed(text.splitlines()):
             if stripped := line.rstrip():
-                if any(p.match(stripped) for p in self.patterns):
-                    return line
+                return line if any(p.match(stripped) for p in self.patterns) else ""
         return ""

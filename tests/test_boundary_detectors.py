@@ -4,7 +4,7 @@ from llm_tty.boundary_detectors import HARD_BOUNDARY_PATTERNS, PromptDetector
 
 
 class BoundaryDetectorsTest(unittest.TestCase):
-    def test_detect_returns_last_matching_prompt_line(self) -> None:
+    def test_detect_returns_trailing_prompt_line(self) -> None:
         detector = PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
 
         prompt = detector.detect("first line\nuser@host:~$ ")
@@ -22,6 +22,13 @@ class BoundaryDetectorsTest(unittest.TestCase):
         detector = PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
 
         prompt = detector.detect("plain output\nwithout a prompt")
+
+        self.assertEqual(prompt, "")
+
+    def test_detect_ignores_prompt_line_when_output_continues_after_it(self) -> None:
+        detector = PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
+
+        prompt = detector.detect("(testbed) root@host:/workspace# python3 -m pytest test_requests.py -v\nstill running")
 
         self.assertEqual(prompt, "")
 
