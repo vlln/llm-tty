@@ -43,6 +43,7 @@ class SessionStore:
         self._append_jsonl(self.context_path, self._context_record(role, content))
 
     def replace_context(self, messages: list[dict[str, str]]) -> None:
+        self._archive_context_if_present()
         with self.context_path.open("w", encoding="utf-8") as fh:
             for message in messages:
                 fh.write(json.dumps(self._context_record(message["role"], message["content"]), ensure_ascii=False) + "\n")
@@ -72,3 +73,10 @@ class SessionStore:
     @classmethod
     def _context_record(cls, role: str, content: str) -> dict[str, str]:
         return {"role": role, "content": content, "ts": cls._timestamp()}
+
+    def _archive_context_if_present(self) -> None:
+        if self.context_path.stat().st_size == 0:
+            return
+        archived_path = self.trajectory_dir / f"context-{generate_session_id()}.jsonl"
+        self.context_path.rename(archived_path)
+        self.context_path.touch()

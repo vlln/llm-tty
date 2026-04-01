@@ -234,6 +234,9 @@ python3 -m llm_tty.main \
 - `trajectory/context.jsonl`
   - 当前活跃上下文
   - 供后续 completion / compact 使用
+- `trajectory/context-*.jsonl`
+  - 每次 compact 前自动备份旧的活跃上下文快照
+  - 用于审计 compact 之前的原始上下文状态
 
 TUI 只 tail `events.jsonl`。
 
