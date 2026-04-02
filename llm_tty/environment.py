@@ -18,6 +18,7 @@ class EnvironmentSpec:
     env: dict[str, str]
     display_name: str
     interactive_startup: bool = False
+    interactive_foreground: bool = True
     tell_server_host: str = "127.0.0.1"
     ready_command: str | None = None
     submit_mode: str = RAW_SUBMIT_MODE

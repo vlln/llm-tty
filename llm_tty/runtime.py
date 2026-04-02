@@ -114,6 +114,8 @@ class SessionRuntime:
             if frame.reason == "idle":
                 if not expect_prompt:
                     break
+                if not self.environment.interactive_foreground:
+                    continue
                 if chunks:
                     if idle_fallback_armed:
                         break

@@ -46,6 +46,7 @@ class MainTest(unittest.TestCase):
         )
         self.assertEqual(environment.display_name, "local")
         self.assertFalse(environment.interactive_startup)
+        self.assertFalse(environment.interactive_foreground)
         self.assertEqual(environment.tell_server_host, "127.0.0.1")
         self.assertEqual(environment.ready_command, 'tell "Environment is ready. Waiting for instructions."')
         self.assertEqual(environment.submit_mode, "shell_block")

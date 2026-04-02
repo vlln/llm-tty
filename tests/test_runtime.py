@@ -590,6 +590,45 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(turn.output, "diff header\n")
         self.assertEqual(turn.prompt, "(testbed) root@host:/workspace# ")
 
+    def test_read_turn_non_interactive_mode_ignores_idle_fallback_until_prompt(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            interactive_foreground=False,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                frames = iter(
+                    [
+                        Frame(text="long quiet build\n", reason="idle"),
+                        Frame(text="", reason="idle"),
+                        Frame(text="user@host:~$ ", reason="boundary", boundary="user@host:~$ "),
+                    ]
+                )
+                runtime.bridge.read_frame = lambda boundary_checker=None: next(frames)  # type: ignore[assignment]
+                turn = runtime._read_turn(expect_prompt=True)
+                runtime.close()
+
+        self.assertEqual(turn.output, "long quiet build\n\nuser@host:~$ ")
+        self.assertEqual(turn.prompt, "user@host:~$ ")
+
     def test_read_turn_returns_immediately_when_prompt_arrives_without_waiting_for_idle(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
