@@ -15,6 +15,8 @@
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
 - `run_pipeline.py`: 薄总入口，顺序调用 prepare、agent、official eval
 - `run_experiment.py`: 外层实验入口，负责固定 instance 集、重复运行和聚合 summary
+- `presets/light-10.txt`: 第一组偏轻量的 10 个 instance 预设
+- `run_light_experiment.sh`: 轻量预设的一键启动入口
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
 
 ## 用法
@@ -148,6 +150,23 @@ python3 swebench_harness/run_experiment.py \
 - `runs/<instance_id>/run-XX/`
 
 它当前只做最小 orchestration 和聚合，不负责更细的 failure taxonomy 自动分析。
+
+如果你想直接启动当前默认的 10 个轻量 instance 预设，可以用单命令：
+
+```bash
+./swebench_harness/run_light_experiment.sh
+```
+
+它默认使用：
+
+- `swebench_harness/presets/light-10.txt`
+- `repeats=3`（可用环境变量 `LLM_TTY_EXPERIMENT_REPEATS` 覆盖）
+
+例如：
+
+```bash
+LLM_TTY_EXPERIMENT_REPEATS=5 ./swebench_harness/run_light_experiment.sh --model-name GLM-5
+```
 
 最后再把 predictions 交给官方评测 harness：
 
