@@ -168,6 +168,17 @@ python3 swebench_harness/run_experiment.py \
 LLM_TTY_EXPERIMENT_REPEATS=5 ./swebench_harness/run_light_experiment.sh --model-name GLM-5
 ```
 
+前提：
+
+- 对应解释器里已经安装官方 `swebench`
+- 本机 Docker 可用，或你明确接受 `--eval-mode remote`
+
+`run_light_experiment.sh` 会优先尝试：
+
+- `LLM_TTY_EXPERIMENT_PYTHON`
+- 当前激活的 `VIRTUAL_ENV`
+- 仓库根目录下的 `.venv` / `venv` / `.venv*`
+
 最后再把 predictions 交给官方评测 harness：
 
 ```bash

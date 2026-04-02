@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import subprocess
 import sys
@@ -94,6 +95,14 @@ def load_instance_ids(args: argparse.Namespace) -> list[str]:
     if not ordered:
         raise SystemExit("at least one --instance-id or --instances-file entry is required")
     return ordered
+
+
+def ensure_prerequisites(*, skip_eval: bool) -> None:
+    if importlib.util.find_spec("swebench") is None:
+        raise SystemExit(
+            "official `swebench` package is not installed in the current Python environment. "
+            "Install it before running SWE-bench experiments."
+        )
 
 
 def build_pipeline_command(
@@ -218,6 +227,7 @@ def main() -> int:
     if args.repeats < 1:
         raise SystemExit("--repeats must be >= 1")
 
+    ensure_prerequisites(skip_eval=args.skip_eval)
     instance_ids = load_instance_ids(args)
     output_dir = Path(args.output_dir).resolve() if args.output_dir else default_output_dir()
     runs_dir = output_dir / "runs"
@@ -288,6 +298,14 @@ def main() -> int:
             records.append(record)
             write_jsonl(output_dir / "results.jsonl", records)
             write_json(output_dir / "summary.json", summarize_records(records))
+
+            if status == "run_error" and return_code != 0 and eval_summary is None and not patch_empty:
+                print(
+                    "[run_experiment] stopping early after an environment-level run error. "
+                    f"Inspect artifacts under {work_dir}.",
+                    file=sys.stderr,
+                )
+                return return_code
 
     print(f"[run_experiment] wrote experiment artifacts to {output_dir}", file=sys.stderr)
     return 0
