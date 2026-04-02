@@ -14,6 +14,7 @@
 - `start-swebench-docker.sh`: Docker 版 launcher，把目标仓库挂载进容器后再启动 shell
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
 - `run_pipeline.py`: 薄总入口，顺序调用 prepare、agent、official eval
+- `run_experiment.py`: 外层实验入口，负责固定 instance 集、重复运行和聚合 summary
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
 
 ## 用法
@@ -121,6 +122,32 @@ python3 swebench_harness/run_instance.py \
 ```
 
 当前脚本只负责单实例执行。批量调度、容器编排、超时控制和官方 harness 对接，应由更外层脚本负责。
+
+如果你想先做一组可重复实验，而不是临时手工跑单例，可以用：
+
+```bash
+python3 swebench_harness/run_experiment.py \
+  --instance-id astropy__astropy-14365 \
+  --instance-id django__django-10914 \
+  --repeats 3
+```
+
+或者从文件读取固定实例集：
+
+```bash
+python3 swebench_harness/run_experiment.py \
+  --instances-file /path/to/instances.txt \
+  --repeats 5
+```
+
+这个入口会在 `swebench_harness/experiments/<timestamp>/` 下写出：
+
+- `experiment_manifest.json`
+- `results.jsonl`
+- `summary.json`
+- `runs/<instance_id>/run-XX/`
+
+它当前只做最小 orchestration 和聚合，不负责更细的 failure taxonomy 自动分析。
 
 最后再把 predictions 交给官方评测 harness：
 
