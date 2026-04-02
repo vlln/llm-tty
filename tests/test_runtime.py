@@ -590,5 +590,46 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(turn.output, "diff header\n")
         self.assertEqual(turn.prompt, "(testbed) root@host:/workspace# ")
 
+    def test_read_turn_returns_immediately_when_prompt_arrives_without_waiting_for_idle(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                calls = 0
+
+                def read_frame(boundary_checker=None):  # type: ignore[no-untyped-def]
+                    nonlocal calls
+                    calls += 1
+                    if calls > 1:
+                        raise AssertionError("read_turn waited for an extra frame after prompt returned")
+                    return Frame(text="ok\nuser@host:~$ ", reason="boundary", boundary="user@host:~$ ")
+
+                runtime.bridge.read_frame = read_frame  # type: ignore[assignment]
+                turn = runtime._read_turn(expect_prompt=True)
+                runtime.close()
+
+        self.assertEqual(calls, 1)
+        self.assertEqual(turn.output, "ok\nuser@host:~$ ")
+        self.assertEqual(turn.prompt, "user@host:~$ ")
+
 if __name__ == "__main__":
     unittest.main()
