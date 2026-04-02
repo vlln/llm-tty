@@ -16,6 +16,7 @@ from swebench_harness.run_pipeline import (
     default_work_dir,
     docker_is_available,
     docker_image_exists,
+    ensure_official_env_image,
     iter_instances,
     load_dotenv,
     read_manifest,
@@ -138,12 +139,21 @@ class SwebenchPipelineTest(unittest.TestCase):
                     "remote",
                     "--skip-eval",
                 ],
-            ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run:
+            ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run, patch(
+                "swebench_harness.run_pipeline.ensure_official_env_image"
+            ) as mock_ensure:
                 mock_run.return_value.returncode = 0
                 exit_code = run_pipeline_main()
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(mock_run.call_count, 3)
+        mock_ensure.assert_called_once_with(
+            dataset_name="princeton-nlp/SWE-bench_Lite",
+            split="test",
+            instance_id="demo__1",
+            image_key="sweb.env.x86_64.demo:latest",
+            namespace=None,
+        )
         run_instance_command = mock_run.call_args_list[1].args[0]
         self.assertIn("sweb.env.x86_64.demo:latest", run_instance_command)
 
@@ -225,6 +235,56 @@ class SwebenchPipelineTest(unittest.TestCase):
     def test_docker_image_exists_returns_false_when_command_is_missing(self) -> None:
         with patch("swebench_harness.run_pipeline.subprocess.run", side_effect=OSError):
             self.assertFalse(docker_image_exists("demo:image"))
+
+    def test_ensure_official_env_image_skips_build_when_image_exists(self) -> None:
+        with (
+            patch("swebench_harness.run_pipeline.docker_image_exists", return_value=True),
+            patch("swebench_harness.run_pipeline.fetch_instance") as mock_fetch,
+        ):
+            ensure_official_env_image(
+                dataset_name="demo",
+                split="test",
+                instance_id="demo__1",
+                image_key="demo:image",
+                namespace="none",
+            )
+
+        mock_fetch.assert_not_called()
+
+    def test_ensure_official_env_image_builds_missing_image_via_official_helper(self) -> None:
+        class MockClient:
+            def close(self) -> None:
+                return None
+
+        mock_client = MockClient()
+        mock_docker = type("DockerModule", (), {"from_env": staticmethod(lambda: mock_client)})
+
+        class MockDockerBuild:
+            @staticmethod
+            def build_env_images(client, dataset, max_workers, namespace):
+                self.assertIs(client, mock_client)
+                self.assertEqual(dataset, [{"instance_id": "demo__1"}])
+                self.assertEqual(max_workers, 1)
+                self.assertIsNone(namespace)
+                return (["demo:image"], [])
+
+        with (
+            patch("swebench_harness.run_pipeline.docker_image_exists", side_effect=[False, True]),
+            patch("swebench_harness.run_pipeline.fetch_instance", return_value={"instance_id": "demo__1"}) as mock_fetch,
+            patch(
+                "swebench_harness.run_pipeline.importlib.import_module",
+                side_effect=[mock_docker, MockDockerBuild],
+            ),
+        ):
+            ensure_official_env_image(
+                dataset_name="demo",
+                split="test",
+                instance_id="demo__1",
+                image_key="demo:image",
+                namespace="none",
+            )
+
+        mock_fetch.assert_called_once_with(dataset_name="demo", split="test", instance_id="demo__1")
 
     def test_resolve_eval_mode_prefers_local_cached_image_when_available(self) -> None:
         with (

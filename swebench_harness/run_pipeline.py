@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import shlex
@@ -11,7 +12,7 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance, resolve_official_image_keys
+from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance, normalize_namespace, resolve_official_image_keys
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -192,6 +193,35 @@ def docker_image_exists(image_key: str) -> bool:
     return result.returncode == 0
 
 
+def ensure_official_env_image(*, dataset_name: str, split: str, instance_id: str, image_key: str, namespace: str | None) -> None:
+    if docker_image_exists(image_key):
+        return
+
+    try:
+        docker_module = importlib.import_module("docker")
+        docker_build = importlib.import_module("swebench.harness.docker_build")
+        build_env_images = getattr(docker_build, "build_env_images")
+    except (ImportError, AttributeError) as exc:
+        raise RuntimeError("official `swebench` package with docker build helpers is required to prepare the env image") from exc
+
+    instance = fetch_instance(dataset_name=dataset_name, split=split, instance_id=instance_id)
+    client = docker_module.from_env()
+    try:
+        _, failed = build_env_images(
+            client,
+            [instance],
+            max_workers=1,
+            namespace=normalize_namespace(namespace),
+        )
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
+
+    if image_key in failed or not docker_image_exists(image_key):
+        raise RuntimeError(f"official SWE-bench failed to prepare env image: {image_key}")
+
+
 def resolve_eval_mode(eval_mode: str, *, dataset_name: str | None = None, split: str | None = None, instance_id: str | None = None) -> str:
     if eval_mode != "auto":
         return eval_mode
@@ -240,6 +270,20 @@ def main() -> int:
     agent_image = str(manifest.get("official_env_image") or "")
     if not agent_image:
         raise SystemExit("manifest is missing official_env_image")
+    eval_mode = resolve_eval_mode(
+        args.eval_mode,
+        dataset_name=args.dataset_name,
+        split=args.split,
+        instance_id=args.instance_id,
+    )
+    image_namespace = "none" if eval_mode == "local-build" else None
+    ensure_official_env_image(
+        dataset_name=args.dataset_name,
+        split=args.split,
+        instance_id=args.instance_id,
+        image_key=agent_image,
+        namespace=image_namespace,
+    )
 
     for command in (build_run_instance_command(args, paths, agent_image), build_jsonl_command(paths)):
         if (return_code := subprocess.run(command, check=False, cwd=PROJECT_ROOT).returncode) != 0:
