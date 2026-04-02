@@ -63,12 +63,19 @@ python3 swebench_harness/run_pipeline.py --list-instances --limit 200
 - `--skip-eval`
 
 `--eval-mode auto` 是默认值。
+这个模式只影响 official eval 的 image namespace 选择。
 总入口会优先检查这次实例对应的官方 image key 是否已经存在于本机 Docker：
 
 - 如果命中本地 `local-build` 路径下的 image tag，就直接走 `local-build`
 - 如果命中本地 `remote` namespace 路径下的 image tag，就直接走 `remote`
 - 如果本地没有命中任何现成 image，但本机 Docker 可用，就回退到 `local-build`
 - 只有在本机无法使用 Docker 时才回退到 `remote`
+
+agent phase 不再依赖这组分支：
+
+- 会先读取 `manifest.json` 中的 `official_env_image`
+- 如果本地缺失，就直接复用官方 `swebench` 的 `build_env_images()` 先构建出来
+- 然后再启动 `run_instance.py`
 
 如果只想跑到 patch 导出为止，可以加 `--skip-eval`。
 如果必须传递更底层的官方参数，可以重复使用 `--official-arg`。
@@ -141,6 +148,7 @@ python3 swebench_harness/official_eval.py \
 - `prepare_instance.py` 会保存评测元数据，但这些内容不应进入 agent prompt
 - `prepare_instance.py` 和 `official_eval.py` 都依赖官方 `swebench` Python 包
 - agent phase 默认直接复用官方 SWE-bench env image，不再提供自定义 agent image 路径
+- 若该 env image 本地缺失，总入口会先调用官方构建逻辑补齐
 - `swebench_harness/cache/repos/` 是静态 repo mirror cache
 - `swebench_harness/cache/datasets/` 是实例元数据 cache
 - `swebench_harness/runs/` 是每次运行的动态可写工作区

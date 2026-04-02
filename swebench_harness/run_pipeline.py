@@ -12,7 +12,7 @@ from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance, normalize_namespace, resolve_official_image_keys
+from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance, resolve_official_image_keys
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -112,19 +112,11 @@ def build_paths(instance_id: str, work_dir: str | None) -> dict[str, Path]:
 
 
 def build_prepare_command(args: argparse.Namespace, paths: dict[str, Path]) -> list[str]:
-    eval_mode = resolve_eval_mode(
-        args.eval_mode,
-        dataset_name=args.dataset_name,
-        split=args.split,
-        instance_id=args.instance_id,
-    )
     command = [
         sys.executable, str(PROJECT_ROOT / "swebench_harness" / "prepare_instance.py"),
         "--instance-id", args.instance_id, "--dataset-name", args.dataset_name,
         "--split", args.split, "--output-dir", str(paths["work_dir"]),
     ]
-    if eval_mode == "local-build":
-        command.extend(["--namespace", "none"])
     return command
 
 
@@ -193,7 +185,7 @@ def docker_image_exists(image_key: str) -> bool:
     return result.returncode == 0
 
 
-def ensure_official_env_image(*, dataset_name: str, split: str, instance_id: str, image_key: str, namespace: str | None) -> None:
+def ensure_official_env_image(*, dataset_name: str, split: str, instance_id: str, image_key: str) -> None:
     if docker_image_exists(image_key):
         return
 
@@ -211,7 +203,6 @@ def ensure_official_env_image(*, dataset_name: str, split: str, instance_id: str
             client,
             [instance],
             max_workers=1,
-            namespace=normalize_namespace(namespace),
         )
     finally:
         close = getattr(client, "close", None)
@@ -270,19 +261,11 @@ def main() -> int:
     agent_image = str(manifest.get("official_env_image") or "")
     if not agent_image:
         raise SystemExit("manifest is missing official_env_image")
-    eval_mode = resolve_eval_mode(
-        args.eval_mode,
-        dataset_name=args.dataset_name,
-        split=args.split,
-        instance_id=args.instance_id,
-    )
-    image_namespace = "none" if eval_mode == "local-build" else None
     ensure_official_env_image(
         dataset_name=args.dataset_name,
         split=args.split,
         instance_id=args.instance_id,
         image_key=agent_image,
-        namespace=image_namespace,
     )
 
     for command in (build_run_instance_command(args, paths, agent_image), build_jsonl_command(paths)):

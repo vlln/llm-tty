@@ -74,8 +74,7 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         self.assertIn("--output-dir", prepare)
         self.assertIn(str(paths["work_dir"]), prepare)
-        self.assertIn("--namespace", prepare)
-        self.assertIn("none", prepare)
+        self.assertNotIn("--namespace", prepare)
         self.assertIn("--predictions-output", run_instance)
         self.assertIn(str(paths["prediction"]), run_instance)
         self.assertIn("sweb.env.x86_64.demo:latest", run_instance)
@@ -86,7 +85,7 @@ class SwebenchPipelineTest(unittest.TestCase):
         self.assertIn("--split", official)
         self.assertIn("test", official)
 
-    def test_build_commands_resolve_auto_eval_mode_to_local_build_when_docker_is_available(self) -> None:
+    def test_build_commands_keep_agent_prepare_decoupled_from_eval_mode(self) -> None:
         args = argparse.Namespace(
             instance_id="demo__1",
             work_dir="/tmp/demo",
@@ -118,8 +117,7 @@ class SwebenchPipelineTest(unittest.TestCase):
             prepare = build_prepare_command(args, paths)
             official = build_official_eval_command(args, paths)
 
-        self.assertIn("--namespace", prepare)
-        self.assertIn("none", prepare)
+        self.assertNotIn("--namespace", prepare)
         self.assertIn("--namespace", official)
         self.assertIn("none", official)
 
@@ -152,7 +150,6 @@ class SwebenchPipelineTest(unittest.TestCase):
             split="test",
             instance_id="demo__1",
             image_key="sweb.env.x86_64.demo:latest",
-            namespace=None,
         )
         run_instance_command = mock_run.call_args_list[1].args[0]
         self.assertIn("sweb.env.x86_64.demo:latest", run_instance_command)
@@ -246,7 +243,6 @@ class SwebenchPipelineTest(unittest.TestCase):
                 split="test",
                 instance_id="demo__1",
                 image_key="demo:image",
-                namespace="none",
             )
 
         mock_fetch.assert_not_called()
@@ -261,11 +257,10 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         class MockDockerBuild:
             @staticmethod
-            def build_env_images(client, dataset, max_workers, namespace):
+            def build_env_images(client, dataset, max_workers):
                 self.assertIs(client, mock_client)
                 self.assertEqual(dataset, [{"instance_id": "demo__1"}])
                 self.assertEqual(max_workers, 1)
-                self.assertIsNone(namespace)
                 return (["demo:image"], [])
 
         with (
@@ -281,7 +276,6 @@ class SwebenchPipelineTest(unittest.TestCase):
                 split="test",
                 instance_id="demo__1",
                 image_key="demo:image",
-                namespace="none",
             )
 
         mock_fetch.assert_called_once_with(dataset_name="demo", split="test", instance_id="demo__1")
