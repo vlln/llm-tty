@@ -135,6 +135,36 @@ class PTYBridgeTest(unittest.TestCase):
         self.assertEqual(frame.text, 'tell "startup"\n\n')
         self.assertEqual(frame.reason, "idle")
 
+    def test_read_frame_waits_for_post_resume_output_before_idling_buffered_tell_echo(self) -> None:
+        bridge = PTYBridge(command=["/bin/sh"], idle_timeout_ms=200, max_frame_ms=1000)
+        bridge.master_fd = 123
+        pause_client = self._FakeControlClient(b"pause_turn\n")
+        resume_client = self._FakeControlClient(b"resume_turn\n")
+        bridge._control_clients = {pause_client: bytearray(), resume_client: bytearray()}
+
+        with (
+            patch("llm_tty.pty_bridge.time.monotonic", return_value=0.0),
+            patch(
+                "llm_tty.pty_bridge.select.select",
+                side_effect=[
+                    ([123], [], []),
+                    ([pause_client], [], []),
+                    ([resume_client], [], []),
+                    ([123], [], []),
+                ],
+            ),
+            patch(
+                "llm_tty.pty_bridge.os.read",
+                side_effect=[b'tell "startup"\r\n', b"user@host:~$ "],
+            ),
+            patch.object(bridge, "_process_exited", return_value=False),
+        ):
+            frame = bridge.read_frame(boundary_checker=lambda text: text if text.endswith(":~$ ") else "")
+
+        self.assertEqual(frame.reason, "boundary")
+        self.assertEqual(frame.boundary, 'tell "startup"\nuser@host:~$ ')
+        self.assertEqual(frame.text, 'tell "startup"\nuser@host:~$ ')
+
     def test_start_does_not_disable_echo_on_child_tty(self) -> None:
         bridge = PTYBridge(command=["/bin/sh"])
 

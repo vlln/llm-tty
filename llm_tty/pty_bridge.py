@@ -67,6 +67,7 @@ class PTYBridge:
         buffer = bytearray()
         deadline = time.monotonic() + self.max_frame_ms / 1000
         paused_since: float | None = None
+        resumed_this_cycle = False
 
         while True:
             now = time.monotonic()
@@ -87,17 +88,21 @@ class PTYBridge:
                 elif control_state == "resumed" and paused_since is not None:
                     deadline += time.monotonic() - paused_since
                     paused_since = None
+                    resumed_this_cycle = True
                 if self._shutdown_requested: return self._frame_from_buffer(buffer, reason="eof")
 
             if self.master_fd in readable:
                 if not (chunk := self._read_master_chunk()): return self._frame_from_buffer(buffer, reason="eof")
                 self._record_output_event(chunk)
                 buffer.extend(chunk)
+                resumed_this_cycle = False
 
                 if boundary_checker and (boundary := boundary_checker(self._normalize(buffer))):
                     return self._frame_from_buffer(buffer, reason="boundary", boundary=boundary)
                 continue
 
+            if resumed_this_cycle:
+                continue
             if buffer and self._pause_count == 0: return self._frame_from_buffer(buffer, reason="idle")
             if self._process_exited(): return self._frame_from_buffer(buffer, reason="eof")
 
