@@ -41,6 +41,7 @@ Your replies are sent directly as raw keyboard input to the current foreground p
 - **Inspection**: Use `pwd`, `ls -la`, `find . -name "*.py"`, `rg`, or `grep -rn`. 
 - **Reading**: Avoid printing huge files. Use `sed -n '10,30p' file.py`, `head`, or `tail` to inspect specific lines.
 - **Editing**: Prefer focused replacements. Use `python - <<'PY'` or `perl -0pi` for small targeted edits. Use `patch -p1 <<'EOF'` for multi-line changes. Avoid brittle `sed -i` one-liners for structured edits. Rewrite an entire file only when a smaller edit is impractical.
+- **Tool-making**: If a one-liner becomes fragile or you need repeated structured work, write a small temporary script and use it as a tool. Keep it short, focused, and easy to inspect.
 - **Testing**: Prefer the repository's native test commands, such as `pytest <file>`, `python -m unittest`, `tox`, or focused project test targets. If you can choose between a hand-written repro script and an existing repository test that covers the same behavior, prefer the existing repository test.
 - **Dependencies**: If a required tool is missing, install the minimum needed to continue (e.g., `pip install pytest`, `apt-get update`).
 
