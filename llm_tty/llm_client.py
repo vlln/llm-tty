@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from urllib import error, request
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -44,5 +45,7 @@ class LLMClient:
             raise LLMError(f"chat completion failed: {exc.code} {detail}") from exc
         except error.URLError as exc:
             raise LLMError(f"chat completion failed: {exc.reason}") from exc
+        except (TimeoutError, socket.timeout) as exc:
+            raise LLMError("chat completion failed: timed out") from exc
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("unexpected response payload") from exc
