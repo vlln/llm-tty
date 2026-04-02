@@ -15,6 +15,7 @@
 - `run_instance.py`: 运行单个实例并导出 patch 或 predictions JSON
 - `run_pipeline.py`: 薄总入口，顺序调用 prepare、agent、official eval
 - `run_experiment.py`: 外层实验入口，负责固定 instance 集、重复运行和聚合 summary
+- `analyze_experiment.py`: 实验后处理脚本，提取每次 run 的剩余 FAIL_TO_PASS 和 patch 文件列表
 - `presets/light-10.txt`: 第一组偏轻量的 10 个 instance 预设
 - `run_light_experiment.sh`: 轻量预设的一键启动入口
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
@@ -150,6 +151,21 @@ python3 swebench_harness/run_experiment.py \
 - `runs/<instance_id>/run-XX/`
 
 它当前只做最小 orchestration 和聚合，不负责更细的 failure taxonomy 自动分析。
+
+跑完一批实验后，可以再做一次后处理：
+
+```bash
+python3 swebench_harness/analyze_experiment.py \
+  swebench_harness/experiments/<timestamp>
+```
+
+这个脚本会输出每次 run：
+
+- patch 改动文件列表
+- `FAIL_TO_PASS` 通过/剩余数量
+- 剩余未过的目标测试
+
+并把结构化结果写到 `analysis.json`。
 
 如果你想直接启动当前默认的 10 个轻量 instance 预设，可以用单命令：
 
