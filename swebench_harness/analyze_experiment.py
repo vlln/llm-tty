@@ -50,6 +50,35 @@ def extract_patch_files(model_patch: str) -> list[str]:
     return files
 
 
+def classify_patch_type(
+    *,
+    status: str,
+    patch_file_count: int,
+    fail_to_pass_success_count: int,
+    fail_to_pass_failure_count: int,
+    pass_to_pass_failure_count: int,
+) -> str:
+    if status == "empty_patch" or patch_file_count == 0:
+        return "empty"
+    if pass_to_pass_failure_count > 0:
+        return "broad_rewrite_with_regression" if patch_file_count > 1 else "targeted_fix_with_regression"
+    if fail_to_pass_success_count > 0 and fail_to_pass_failure_count == 0:
+        return "complete_fix"
+    if fail_to_pass_success_count > 0 and fail_to_pass_failure_count > 0:
+        return "partial_fix"
+    if fail_to_pass_failure_count > 0:
+        return "broad_rewrite" if patch_file_count > 1 else "narrow_fix"
+    return "other"
+
+
+def count_by_key(records: list[dict[str, Any]], key: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for record in records:
+        value = str(record.get(key, ""))
+        counts[value] = counts.get(value, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def find_report(work_dir: Path) -> tuple[Path, dict[str, Any]] | tuple[None, None]:
     for path in sorted(work_dir.glob("**/report.json")):
         payload = read_json(path)
@@ -95,6 +124,15 @@ def analyze_record(record: dict[str, Any]) -> dict[str, Any]:
         "fail_to_pass_failure": fail_to_pass_failure,
         "pass_to_pass_success_count": len(pass_to_pass_success),
         "pass_to_pass_failure_count": len(pass_to_pass_failure),
+        "pass_to_pass_failure": pass_to_pass_failure,
+        "has_regression": bool(pass_to_pass_failure),
+        "patch_type": classify_patch_type(
+            status=str(record["status"]),
+            patch_file_count=len(patch_files),
+            fail_to_pass_success_count=len(fail_to_pass_success),
+            fail_to_pass_failure_count=len(fail_to_pass_failure),
+            pass_to_pass_failure_count=len(pass_to_pass_failure),
+        ),
     }
 
 
@@ -107,6 +145,9 @@ def main() -> int:
     summary = {
         "experiment_dir": str(experiment_dir),
         "run_count": len(analyses),
+        "status_counts": count_by_key(analyses, "status"),
+        "patch_type_counts": count_by_key(analyses, "patch_type"),
+        "regression_run_count": sum(1 for run in analyses if run["has_regression"]),
         "runs": analyses,
     }
 
@@ -117,7 +158,9 @@ def main() -> int:
         print(
             f"{run['instance_id']} r{int(run['repeat_index']):02d} "
             f"status={run['status']} "
+            f"patch_type={run['patch_type']} "
             f"ftp={run['fail_to_pass_success_count']}/{run['fail_to_pass_success_count'] + run['fail_to_pass_failure_count']} "
+            f"ptp_regressions={run['pass_to_pass_failure_count']} "
             f"remaining={run['fail_to_pass_failure']} "
             f"files={run['patch_files']}"
         )
