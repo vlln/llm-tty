@@ -552,7 +552,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(turn.output, 'tell "startup"\n\nuser@host:~$ ')
         self.assertEqual(turn.prompt, "user@host:~$ ")
 
-    def test_read_turn_uses_idle_as_fallback_after_second_idle_when_prompt_does_not_return(self) -> None:
+    def test_read_turn_uses_long_idle_as_fallback_when_prompt_does_not_return(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
         environment = EnvironmentSpec(
             command=["/bin/bash", "-lc", "./bin/start-local.sh"],

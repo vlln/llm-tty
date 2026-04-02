@@ -31,7 +31,7 @@ class PTYBridge:
         env: dict[str, str] | None = None,
         cwd: str | None = None,
         event_writer: Callable[[str, dict[str, object]], None] | None = None,
-        idle_timeout_ms: int = 350,
+        idle_timeout_ms: int = 1500,
         max_frame_ms: int = 5000,
         control_socket_path: str | None = None,
     ) -> None:
