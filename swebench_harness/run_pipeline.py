@@ -16,6 +16,7 @@ from swebench_harness.prepare_instance import fetch_dataset_rows, fetch_instance
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+OFFICIAL_IMAGE_TAG = "latest"
 
 
 def parse_args() -> argparse.Namespace:
@@ -203,6 +204,8 @@ def ensure_official_env_image(*, dataset_name: str, split: str, instance_id: str
             client,
             [instance],
             max_workers=1,
+            instance_image_tag=OFFICIAL_IMAGE_TAG,
+            env_image_tag=OFFICIAL_IMAGE_TAG,
         )
     finally:
         close = getattr(client, "close", None)

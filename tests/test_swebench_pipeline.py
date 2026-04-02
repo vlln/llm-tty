@@ -257,10 +257,12 @@ class SwebenchPipelineTest(unittest.TestCase):
 
         class MockDockerBuild:
             @staticmethod
-            def build_env_images(client, dataset, max_workers):
+            def build_env_images(client, dataset, max_workers, instance_image_tag, env_image_tag):
                 self.assertIs(client, mock_client)
                 self.assertEqual(dataset, [{"instance_id": "demo__1"}])
                 self.assertEqual(max_workers, 1)
+                self.assertEqual(instance_image_tag, "latest")
+                self.assertEqual(env_image_tag, "latest")
                 return (["demo:image"], [])
 
         with (
