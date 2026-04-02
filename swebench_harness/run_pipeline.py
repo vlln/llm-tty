@@ -242,6 +242,20 @@ def resolve_eval_mode(eval_mode: str, *, dataset_name: str | None = None, split:
 def read_manifest(paths: dict[str, Path]) -> dict[str, object]:
     return json.loads((paths["work_dir"] / "manifest.json").read_text(encoding="utf-8"))
 
+def has_empty_model_patch(paths: dict[str, Path]) -> bool:
+    patch_path = paths["patch"]
+    if patch_path.exists():
+        return patch_path.read_text(encoding="utf-8").strip() == ""
+
+    prediction_path = paths["prediction"]
+    if not prediction_path.exists():
+        return False
+    try:
+        record = json.loads(prediction_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return False
+    return str(record.get("model_patch", "")).strip() == ""
+
 
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
@@ -274,6 +288,14 @@ def main() -> int:
     for command in (build_run_instance_command(args, paths, agent_image), build_jsonl_command(paths)):
         if (return_code := subprocess.run(command, check=False, cwd=PROJECT_ROOT).returncode) != 0:
             return return_code
+
+    if has_empty_model_patch(paths):
+        print(
+            f"[run_pipeline] Empty patch produced for {args.instance_id}; skip official eval. "
+            f"Inspect run artifacts under {paths['work_dir']}.",
+            file=sys.stderr,
+        )
+        return 3
 
     if args.skip_eval:
         return 0

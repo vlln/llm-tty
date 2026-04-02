@@ -23,12 +23,25 @@ from swebench_harness.run_pipeline import (
     resolve_eval_mode,
     resolve_list_limit,
     print_instance_list,
+    has_empty_model_patch,
     main as run_pipeline_main,
     write_list_output,
 )
 
 
 class SwebenchPipelineTest(unittest.TestCase):
+    def test_has_empty_model_patch_true_for_empty_patch_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = build_paths("demo__1", tmpdir)
+            paths["patch"].write_text("", encoding="utf-8")
+            self.assertTrue(has_empty_model_patch(paths))
+
+    def test_has_empty_model_patch_false_for_non_empty_patch_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = build_paths("demo__1", tmpdir)
+            paths["patch"].write_text("diff --git a/a b/a\n", encoding="utf-8")
+            self.assertFalse(has_empty_model_patch(paths))
+
     def test_build_paths_defaults_to_unique_run_dir(self) -> None:
         fixed_now = datetime(2026, 3, 31, 12, 34, 56)
         with patch("swebench_harness.run_pipeline.datetime") as mock_datetime:
@@ -153,6 +166,37 @@ class SwebenchPipelineTest(unittest.TestCase):
         )
         run_instance_command = mock_run.call_args_list[1].args[0]
         self.assertIn("sweb.env.x86_64.demo:latest", run_instance_command)
+
+    def test_main_stops_before_official_eval_when_model_patch_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            manifest_path = Path(tmpdir) / "manifest.json"
+            manifest_path.write_text('{"official_env_image":"sweb.env.x86_64.demo:latest"}\n', encoding="utf-8")
+            patch_path = Path(tmpdir) / "model.patch"
+            patch_path.write_text("", encoding="utf-8")
+            prediction_path = Path(tmpdir) / "prediction.json"
+            prediction_path.write_text(
+                '{"instance_id":"demo__1","model_name_or_path":"demo","model_patch":""}\n',
+                encoding="utf-8",
+            )
+            with patch(
+                "sys.argv",
+                [
+                    "run_pipeline.py",
+                    "--instance-id",
+                    "demo__1",
+                    "--work-dir",
+                    tmpdir,
+                    "--eval-mode",
+                    "remote",
+                ],
+            ), patch("swebench_harness.run_pipeline.subprocess.run") as mock_run, patch(
+                "swebench_harness.run_pipeline.ensure_official_env_image"
+            ):
+                mock_run.return_value.returncode = 0
+                exit_code = run_pipeline_main()
+
+        self.assertEqual(exit_code, 3)
+        self.assertEqual(mock_run.call_count, 3)
 
     def test_load_dotenv_does_not_override_existing_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
