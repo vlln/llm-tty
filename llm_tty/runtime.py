@@ -98,18 +98,26 @@ class SessionRuntime:
 
     def _read_turn(self, expect_prompt: bool) -> TurnResult:
         chunks: list[str] = []
+        saw_idle_after_output = False
         while True:
             frame = self.bridge.read_frame(boundary_checker=self.detector.detect)
             self.current_prompt = frame.boundary or self.detector.detect(frame.text) or self.current_prompt
             
             if frame.text:
                 chunks.append(frame.text)
+                if frame.reason != "idle":
+                    saw_idle_after_output = False
                 if frame.reason == "boundary":
                     break
             if frame.reason == "eof":
                 break
-            if frame.reason == "idle" and not expect_prompt:
-                break
+            if frame.reason == "idle":
+                if not expect_prompt:
+                    break
+                if chunks:
+                    if saw_idle_after_output:
+                        break
+                    saw_idle_after_output = True
                 
         return TurnResult(
             output="\n".join(part for part in chunks if part.strip()),

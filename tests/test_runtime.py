@@ -552,5 +552,43 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(turn.output, 'tell "startup"\n\nuser@host:~$ ')
         self.assertEqual(turn.prompt, "user@host:~$ ")
 
+    def test_read_turn_uses_idle_as_fallback_after_second_idle_when_prompt_does_not_return(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", FakeLLMClient),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                runtime.current_prompt = "(testbed) root@host:/workspace# "
+                frames = iter(
+                    [
+                        Frame(text="diff header\n", reason="idle"),
+                        Frame(text="", reason="idle"),
+                    ]
+                )
+                runtime.bridge.read_frame = lambda boundary_checker=None: next(frames)  # type: ignore[assignment]
+                turn = runtime._read_turn(expect_prompt=True)
+                runtime.close()
+
+        self.assertEqual(turn.output, "diff header\n")
+        self.assertEqual(turn.prompt, "(testbed) root@host:/workspace# ")
+
 if __name__ == "__main__":
     unittest.main()
