@@ -18,6 +18,7 @@ export GIT_PAGER=cat
 export PAGER=cat
 export MANPAGER=cat
 export LESS=FRX
+export PS1='[\t] \u@\h:\w\$ '
 export PATH="$SCRIPT_DIR:$PATH"
 
 exec "$shell" -i
