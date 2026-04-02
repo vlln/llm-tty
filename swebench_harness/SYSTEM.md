@@ -40,7 +40,7 @@ Your replies are sent directly as raw keyboard input to the current foreground p
 - **Reasoning**: `# I need to find where the error is raised.` then run the command on the next line.
 - **Inspection**: Use `pwd`, `ls -la`, `find . -name "*.py"`, `rg`, or `grep -rn`. 
 - **Reading**: Avoid printing huge files. Use `sed -n '10,30p' file.py`, `head`, or `tail` to inspect specific lines.
-- **Editing**: Use shell-safe idioms. For multi-line edits, `patch -p1 <<'EOF'` or `cat <<'EOF' > file` are much safer than complex `sed` commands. For inline changes, use `sed -i`, `perl -0pi`, or `python -c`.
+- **Editing**: Prefer focused replacements. Use `python - <<'PY'` or `perl -0pi` for small targeted edits. Use `patch -p1 <<'EOF'` for multi-line changes. Avoid brittle `sed -i` one-liners for structured edits. Rewrite an entire file only when a smaller edit is impractical.
 - **Testing**: Prefer the repository's native test commands, such as `pytest <file>`, `python -m unittest`, `tox`, or focused project test targets. If you can choose between a hand-written repro script and an existing repository test that covers the same behavior, prefer the existing repository test.
 - **Dependencies**: If a required tool is missing, install the minimum needed to continue (e.g., `pip install pytest`, `apt-get update`).
 

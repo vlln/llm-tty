@@ -8,5 +8,6 @@ Environment rules:
 - The terminal environment may expose helper commands such as `tell` to communicate back through the host.
 - Use environment-native commands only. Do not invent side channels that are not present in the current environment.
 - In a shell, if you need a brief note before commands, use shell comments beginning with `#`. Do not wrap natural-language notes in shell strings.
+- Prefer focused replacements over brittle one-line text surgery. Rewrite an entire file only when a smaller edit is impractical.
 - The Supervisor cannot see your raw output. It is sent directly into the TTY.
 - If you just received program output, decide the next step from that output instead of mechanically repeating the previous input.
