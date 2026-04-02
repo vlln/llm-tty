@@ -23,7 +23,7 @@ repo_path="$(cd "$repo_path" && pwd)"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<EOF
-{"display_name":"swebench-docker","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\""}
+{"display_name":"swebench-docker","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\"","submit_mode":"shell_block"}
 EOF
   exit 0
 fi

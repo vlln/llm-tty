@@ -55,6 +55,7 @@ class SwebenchHarnessTest(unittest.TestCase):
         system_prompt = Path("/home/vlln/Project/llm-tty/swebench_harness/SYSTEM.md").read_text(encoding="utf-8")
 
         self.assertIn('"display_name":"swebench-docker"', docker_launcher)
+        self.assertIn('"submit_mode":"shell_block"', docker_launcher)
         self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', docker_launcher)
         self.assertIn('LLM_TTY_TELL_HELPER_B64', docker_launcher)
         self.assertIn("Do not output markdown", system_prompt)

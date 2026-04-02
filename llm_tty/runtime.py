@@ -73,7 +73,7 @@ class SessionRuntime:
             self.context.append("user", f"{answer}\n{self.current_prompt}" if self.current_prompt else answer)
         elif use_ready_command and self.environment.ready_command is not None:
             self.context.append("assistant", self.environment.ready_command)
-            self.bridge.send_text(self.environment.ready_command)
+            self.bridge.send_text(self.environment.prepare_assistant_text(self.environment.ready_command))
             if (exit_code := self._process_turn(expect_prompt=True)) is not None:
                 return exit_code
 
@@ -84,7 +84,7 @@ class SessionRuntime:
             if control := self._control_bytes(reply):
                 self.bridge.send_bytes(control)
             else:
-                self.bridge.send_text(reply)
+                self.bridge.send_text(self.environment.prepare_assistant_text(reply))
 
             if (exit_code := self._process_turn(expect_prompt=True)) is not None:
                 return exit_code

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from llm_tty.environment import EnvironmentSpec
+from llm_tty.environment import EnvironmentSpec, SHELL_BLOCK_SUBMIT_MODE, shell_block_command
 from llm_tty.pty_bridge import Frame
 from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
@@ -415,6 +415,39 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(runtime.bridge.sent_texts, [ready_command])
+
+    def test_multiline_reply_is_submitted_as_shell_block_when_environment_requires_it(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", str(project_root / "bin" / "start-local.sh")],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+            submit_mode=SHELL_BLOCK_SUBMIT_MODE,
+        )
+
+        reply = "cat > /tmp/test.qdp <<'EOF'\nread serr 1 2\nEOF\ncat /tmp/test.qdp"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", lambda: FakeLLMReplyClient(reply)),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                runtime._process_turn = lambda expect_prompt=True: 0  # type: ignore[assignment]
+                exit_code = runtime.run("fix it")
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(runtime.bridge.sent_texts, [shell_block_command(reply)])
 
     def test_resume_mode_can_skip_ready_command(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")

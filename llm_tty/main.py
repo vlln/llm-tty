@@ -58,6 +58,7 @@ def describe_launcher(command: str, tell_host: str, tell_port: int, tell_url: st
         interactive_startup=bool(payload["interactive_startup"]),
         tell_server_host=str(payload["tell_server_host"]),
         ready_command=(None if payload.get("ready_command") in {None, ""} else str(payload["ready_command"])),
+        submit_mode=str(payload.get("submit_mode") or "raw"),
     )
 
 
