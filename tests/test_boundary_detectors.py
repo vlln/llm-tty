@@ -32,6 +32,13 @@ class BoundaryDetectorsTest(unittest.TestCase):
 
         self.assertEqual(prompt, "")
 
+    def test_detect_does_not_treat_python_traceback_module_line_as_prompt(self) -> None:
+        detector = PromptDetector(patterns=HARD_BOUNDARY_PATTERNS)
+
+        prompt = detector.detect('Traceback (most recent call last):\n  File "<string>", line 1, in <module>')
+
+        self.assertEqual(prompt, "")
+
 
 if __name__ == "__main__":
     unittest.main()

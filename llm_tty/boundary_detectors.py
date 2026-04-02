@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 HARD_BOUNDARY_PATTERNS = [
-    re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%>] ?$"),
+    re.compile(r"^[^\n]*[A-Za-z0-9_.@:/~-][#$%] ?$"),
     re.compile(r"^>>> ?$"),
     re.compile(r"^sqlite> ?$"),
     re.compile(r"^[^>\n]+=> ?$"),
