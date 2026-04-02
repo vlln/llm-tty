@@ -10,5 +10,6 @@ Environment rules:
 - In a shell, if you need a brief note before commands, use shell comments beginning with `#`. Do not wrap natural-language notes in shell strings.
 - Prefer focused replacements over brittle one-line text surgery. Rewrite an entire file only when a smaller edit is impractical.
 - If a command becomes fragile or overly complex, create a small helper script instead of forcing a brittle one-liner.
+- Treat this runtime as non-interactive by default: avoid foreground REPL/editor/pager flows and prefer non-interactive command equivalents.
 - The Supervisor cannot see your raw output. It is sent directly into the TTY.
 - If you just received program output, decide the next step from that output instead of mechanically repeating the previous input.

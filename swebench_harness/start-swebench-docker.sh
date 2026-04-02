@@ -23,7 +23,7 @@ repo_path="$(cd "$repo_path" && pwd)"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<EOF
-{"display_name":"swebench-docker","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\"","submit_mode":"shell_block"}
+{"display_name":"swebench-docker","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"tell \"Environment is ready. Waiting for the task.\"","submit_mode":"shell_block","interactive_foreground":false}
 EOF
   exit 0
 fi
@@ -75,6 +75,11 @@ exec tell "$*"
 EOF
 chmod +x "$helper_dir/tell" "$helper_dir/escape"
 export PATH="$helper_dir:$PATH"
+export LLM_TTY_INTERACTIVE_FOREGROUND=0
+export GIT_PAGER=cat
+export PAGER=cat
+export MANPAGER=cat
+export LESS=FRX
 set +H
 exec bash -i
 '
