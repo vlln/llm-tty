@@ -301,7 +301,9 @@ llm_tty/
 这个适配层包含：
 
 - 独立的 `SYSTEM.md` / `COMPACT.md`
-- prompt / prediction record 辅助函数：`run_instance.py`
+- 官方 `TestSpec` / instance container 薄封装：`instance_runtime.py`
+- attach launcher：`attach-swebench-instance.sh`
+- batch worker 与顶层入口：`batch_worker.py` / `run_batch.py`
 - 官方评测转调脚本 `official_eval.py`
 
-其中环境构建和运行编排层已删除，避免把过时方案继续当成推荐架构。当前保留的是提示词、prediction 记录辅助函数和官方评测薄封装。
+它的职责是直接复用官方 SWE-bench 的 instance 级环境构建，批量生成 predictions，再把整批结果交给官方评测。

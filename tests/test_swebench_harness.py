@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from swebench_harness.run_instance import build_prediction_record, build_task_prompt
+from swebench_harness.batch_worker import build_prediction_record, build_task_prompt
 
 
 class SwebenchHarnessTest(unittest.TestCase):
@@ -30,7 +30,6 @@ class SwebenchHarnessTest(unittest.TestCase):
                 "model_patch": "diff --git a/a b/a\n",
             },
         )
-
 
 if __name__ == "__main__":
     unittest.main()
