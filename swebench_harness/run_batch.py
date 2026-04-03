@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import random
@@ -316,6 +317,13 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def write_yaml(path: Path, payload: dict[str, Any]) -> None:
+    import yaml
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
 def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
@@ -518,6 +526,12 @@ def with_run_id(config: RunBatchConfig, run_id: str) -> RunBatchConfig:
     )
 
 
+def resolved_run_config_payload(config: RunBatchConfig, *, selected_instance_ids: list[str]) -> dict[str, Any]:
+    payload = copy.deepcopy(asdict(config))
+    payload["selected_instance_ids"] = selected_instance_ids
+    return payload
+
+
 def main() -> int:
     config = config_from_args(parse_args())
     if config.num_workers < 1:
@@ -545,14 +559,12 @@ def main() -> int:
     run_id = config.run_id or f"llm-tty-batch-{output_dir.name}"
     config = with_run_id(config, run_id)
 
-    write_json(
-        output_dir / "batch_manifest.json",
-        {
-            "created_at": utc_now_iso(),
-            "run_id": run_id,
-            "config": asdict(config),
-            "instance_ids": [str(row["instance_id"]) for row in selected],
-        },
+    write_yaml(
+        output_dir / "run_batch.config.yaml",
+        resolved_run_config_payload(
+            config,
+            selected_instance_ids=[str(row["instance_id"]) for row in selected],
+        ),
     )
 
     records: list[dict[str, Any]] = []

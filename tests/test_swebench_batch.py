@@ -14,6 +14,7 @@ from swebench_harness.run_batch import (
     config_from_args,
     load_instances,
     parse_slice,
+    resolved_run_config_payload,
     resolve_eval_dataset_name,
     summarize,
     with_run_id,
@@ -141,6 +142,17 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertIsInstance(updated.instances, InstanceSourceConfig)
         self.assertEqual(updated.instances.type, "swe_bench")
         self.assertEqual(updated.run_id, "demo-run")
+
+    def test_resolved_run_config_payload_uses_config_as_record(self) -> None:
+        config = RunBatchConfig(
+            instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="test"),
+            run_id="demo-run",
+            num_workers=2,
+        )
+        payload = resolved_run_config_payload(config, selected_instance_ids=["demo__1", "demo__2"])
+        self.assertEqual(payload["run_id"], "demo-run")
+        self.assertEqual(payload["instances"]["type"], "swe_bench")
+        self.assertEqual(payload["selected_instance_ids"], ["demo__1", "demo__2"])
 
 
 if __name__ == "__main__":

@@ -104,6 +104,14 @@ python3 swebench_harness/official_eval.py \
   --run-id demo-run
 ```
 
+每次 batch 启动时都会固化一份可直接复现该次运行的配置：
+
+```text
+run_batch.config.yaml
+```
+
+它对齐的是 SWE-agent 的 `run_batch.config.yaml` 思路，而不是我们自造的 manifest。
+
 手动重跑 batch 分析：
 
 ```bash
@@ -116,6 +124,7 @@ python3 swebench_harness/analyze_batch.py /path/to/swebench_harness/batches/<bat
 - 这里不自行定义 repo activation 或 image 语义，直接复用官方 `TestSpec`
 - `attach-swebench-instance.sh` 只负责 attach，不负责构建环境
 - `escape` 是实例环境中的完成信号；触发后 worker 会返回 batch runner，随后继续导出 patch 并进入 official eval
+- `run_batch.config.yaml` 是该次运行的固化配置记录
 - `analysis.json` 会同时汇总官方 eval 结果和 `llm-tty` session 行为，例如 `escape` 是否成功、是否 fallback 到 `exit`
 - 顶层执行模型是 batch-first；single-instance 只是筛选后的 batch 特例
 - 参数形状尽量贴近 SWE-agent 的 config-first + `instances.*` 配置，而不复用其 ACI / agent / hook 体系

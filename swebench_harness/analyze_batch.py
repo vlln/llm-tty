@@ -26,6 +26,15 @@ def read_json(path: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def read_yaml(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    import yaml
+
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return payload if isinstance(payload, dict) else None
+
+
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
@@ -217,14 +226,15 @@ def analyze_record(*, batch_dir: Path, run_id: str, record: dict[str, Any]) -> d
 
 def analyze_batch_dir(batch_dir: Path) -> dict[str, Any]:
     batch_dir = batch_dir.resolve()
-    manifest = read_json(batch_dir / "batch_manifest.json") or {}
-    run_id = str(manifest.get("run_id") or f"llm-tty-batch-{batch_dir.name}")
+    run_config = read_yaml(batch_dir / "run_batch.config.yaml") or {}
+    run_id = str(run_config.get("run_id") or f"llm-tty-batch-{batch_dir.name}")
     records = read_jsonl(batch_dir / "results.jsonl")
     analyses = [analyze_record(batch_dir=batch_dir, run_id=run_id, record=record) for record in records]
 
     summary = {
         "batch_dir": str(batch_dir),
         "run_id": run_id,
+        "run_config_file": str((batch_dir / "run_batch.config.yaml").resolve()),
         "run_count": len(analyses),
         "status_counts": count_by_key(analyses, "status"),
         "eval_outcome_counts": count_by_key(analyses, "eval_outcome"),

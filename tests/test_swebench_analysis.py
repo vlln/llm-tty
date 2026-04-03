@@ -41,7 +41,7 @@ class SwebenchAnalysisTest(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            (batch_dir / "batch_manifest.json").write_text(json.dumps({"run_id": run_id}) + "\n", encoding="utf-8")
+            (batch_dir / "run_batch.config.yaml").write_text(f"run_id: {run_id}\n", encoding="utf-8")
             (batch_dir / "results.jsonl").write_text(
                 json.dumps(
                     {
@@ -118,7 +118,7 @@ class SwebenchAnalysisTest(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            (batch_dir / "batch_manifest.json").write_text(json.dumps({"run_id": "demo-run"}) + "\n", encoding="utf-8")
+            (batch_dir / "run_batch.config.yaml").write_text("run_id: demo-run\n", encoding="utf-8")
             (batch_dir / "results.jsonl").write_text(
                 json.dumps(
                     {
