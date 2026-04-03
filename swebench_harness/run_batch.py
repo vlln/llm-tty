@@ -496,6 +496,28 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def with_run_id(config: RunBatchConfig, run_id: str) -> RunBatchConfig:
+    return RunBatchConfig(
+        instances=config.instances,
+        output_dir=config.output_dir,
+        suffix=config.suffix,
+        env_var_path=config.env_var_path,
+        model_name=config.model_name,
+        run_id=run_id,
+        num_workers=config.num_workers,
+        random_delay_multiplier=config.random_delay_multiplier,
+        redo_existing=config.redo_existing,
+        namespace=config.namespace,
+        report_dir=config.report_dir,
+        cache_level=config.cache_level,
+        clean=config.clean,
+        force_rebuild=config.force_rebuild,
+        timeout=config.timeout,
+        skip_eval=config.skip_eval,
+        list_instances=config.list_instances,
+    )
+
+
 def main() -> int:
     config = config_from_args(parse_args())
     if config.num_workers < 1:
@@ -521,7 +543,7 @@ def main() -> int:
     output_dir = Path(config.output_dir).resolve() if config.output_dir != "DEFAULT" else default_output_dir(source, config.suffix)
     output_dir.mkdir(parents=True, exist_ok=True)
     run_id = config.run_id or f"llm-tty-batch-{output_dir.name}"
-    config = RunBatchConfig(**{**asdict(config), "run_id": run_id})
+    config = with_run_id(config, run_id)
 
     write_json(
         output_dir / "batch_manifest.json",

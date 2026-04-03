@@ -16,6 +16,7 @@ from swebench_harness.run_batch import (
     parse_slice,
     resolve_eval_dataset_name,
     summarize,
+    with_run_id,
 )
 
 
@@ -133,6 +134,13 @@ class SwebenchBatchTest(unittest.TestCase):
             )
         self.assertEqual(config.instances.filter, "^pallets__flask-4045$")
         self.assertEqual(config.num_workers, 2)
+
+    def test_with_run_id_preserves_instance_source_dataclass(self) -> None:
+        config = RunBatchConfig(instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="test"))
+        updated = with_run_id(config, "demo-run")
+        self.assertIsInstance(updated.instances, InstanceSourceConfig)
+        self.assertEqual(updated.instances.type, "swe_bench")
+        self.assertEqual(updated.run_id, "demo-run")
 
 
 if __name__ == "__main__":
