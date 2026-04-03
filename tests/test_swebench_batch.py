@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 import tempfile
 import unittest
@@ -9,9 +8,10 @@ from unittest.mock import patch
 
 from swebench_harness.run_batch import (
     InstanceSourceConfig,
-    apply_explicit_instance_ids,
+    RunBatchConfig,
     build_official_eval_command,
     build_paths,
+    config_from_args,
     load_instances,
     parse_slice,
     resolve_eval_dataset_name,
@@ -35,26 +35,13 @@ class SwebenchBatchTest(unittest.TestCase):
             selected = load_instances(source)
         self.assertEqual([row["instance_id"] for row in selected], ["a__1"])
 
-    def test_apply_explicit_instance_ids_filters_after_loading(self) -> None:
-        rows = [{"instance_id": "a__1"}, {"instance_id": "a__2"}]
-        selected = apply_explicit_instance_ids(rows, ["a__2"])
-        self.assertEqual([row["instance_id"] for row in selected], ["a__2"])
-
     def test_resolve_eval_dataset_name_for_swe_bench(self) -> None:
         source = InstanceSourceConfig(type="swe_bench", subset="lite", split="dev")
         self.assertEqual(resolve_eval_dataset_name(source), "princeton-nlp/SWE-Bench_Lite")
 
     def test_build_official_eval_command_uses_batch_predictions(self) -> None:
-        args = argparse.Namespace(
-            instances_type="swe_bench",
-            instances_subset="lite",
-            instances_path_override=None,
-            instances_dataset_name=None,
-            instances_split="dev",
-            instances_path=None,
-            instances_filter=".*",
-            instances_slice="",
-            instances_shuffle=False,
+        config = RunBatchConfig(
+            instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="dev"),
             run_id="batch-demo",
             num_workers=4,
             cache_level="instance",
@@ -64,7 +51,7 @@ class SwebenchBatchTest(unittest.TestCase):
             clean="false",
             force_rebuild=True,
         )
-        command = build_official_eval_command(args, Path("/tmp/predictions.jsonl"), ["demo__1", "demo__2"])
+        command = build_official_eval_command(config, Path("/tmp/predictions.jsonl"), ["demo__1", "demo__2"])
         self.assertIn("--predictions-path", command)
         self.assertIn("/tmp/predictions.jsonl", command)
         self.assertEqual(command.count("--instance-id"), 2)
@@ -95,6 +82,57 @@ class SwebenchBatchTest(unittest.TestCase):
             source = InstanceSourceConfig(type="file", path=str(path))
             rows = load_instances(source)
         self.assertEqual(rows[0]["instance_id"], "x__1")
+
+    def test_config_from_args_prefers_config_first_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / "batch.yaml"
+            config_path.write_text(
+                "\n".join(
+                    [
+                        "instances:",
+                        "  type: swe_bench",
+                        "  subset: lite",
+                        "  split: test",
+                        "  filter: '^pallets__flask-4045$'",
+                        "num_workers: 2",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            from argparse import Namespace
+
+            config = config_from_args(
+                Namespace(
+                    config=[str(config_path)],
+                    instances_type=None,
+                    instances_subset=None,
+                    instances_path_override=None,
+                    instances_dataset_name=None,
+                    instances_split=None,
+                    instances_path=None,
+                    instances_filter=None,
+                    instances_slice=None,
+                    instances_shuffle=False,
+                    output_dir=None,
+                    suffix="",
+                    env_var_path=None,
+                    model_name=None,
+                    run_id=None,
+                    num_workers=None,
+                    random_delay_multiplier=None,
+                    redo_existing=False,
+                    namespace=None,
+                    report_dir=None,
+                    cache_level=None,
+                    clean=None,
+                    force_rebuild=False,
+                    timeout=None,
+                    skip_eval=False,
+                    list_instances=False,
+                )
+            )
+        self.assertEqual(config.instances.filter, "^pallets__flask-4045$")
+        self.assertEqual(config.num_workers, 2)
 
 
 if __name__ == "__main__":

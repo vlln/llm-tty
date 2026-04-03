@@ -22,9 +22,9 @@
 
 运行方式是：
 
-1. `run_batch.py` 通过 Hugging Face dataset 选出一批 instances
+1. `run_batch.py` 先读取 config，再解析一批 instances
 2. 实例源与筛选逻辑对齐 SWE-agent 的 `batch_instances` 思路：
-   `instances-type / instances-subset / instances-path-override / instances-dataset-name / instances-split / instances-path / instances-filter / instances-slice / instances-shuffle`
+   `instances.type / instances.subset / instances.path_override / instances.dataset_name / instances.split / instances.path / instances.filter / instances.slice / instances.shuffle`
 3. 每个 worker 通过 `instance_runtime.py` 用官方 `TestSpec` 和 `build_container(...)` 生成 instance 容器
 4. `llm-tty` 通过 `attach-swebench-instance.sh` 进入该容器的 `/testbed`
 5. 每个 worker 导出一个 prediction record
@@ -39,34 +39,39 @@
 
 ## 用法
 
-直接运行一批实例：
+推荐先写 config：
+
+```yaml
+instances:
+  type: swe_bench
+  subset: lite
+  split: test
+  filter: "pallets__flask-.*"
+  slice: "0:4"
+num_workers: 2
+```
+
+然后运行：
 
 ```bash
-python3 swebench_harness/run_batch.py \
-  --instances-type swe_bench \
-  --instances-subset lite \
-  --instances-split test \
-  --instances-filter 'pallets__flask-.*' \
-  --instances-slice '0:4' \
-  --num-workers 2
+python3 swebench_harness/run_batch.py --config /path/to/batch.yaml
 ```
 
 单实例只是 batch 的一个特例：
 
 ```bash
 python3 swebench_harness/run_batch.py \
-  --instances-type swe_bench \
-  --instance-id pallets__flask-4045 \
-  --num-workers 1
+  --config /path/to/batch.yaml \
+  --instances.filter '^pallets__flask-4045$' \
+  --num_workers 1
 ```
 
 只列筛选后的实例：
 
 ```bash
 python3 swebench_harness/run_batch.py \
-  --instances-type swe_bench \
-  --instances-filter 'pallets__flask-.*' \
-  --list-instances
+  --config /path/to/batch.yaml \
+  --list_instances
 ```
 
 官方评测薄封装仍可单独调用：
@@ -84,4 +89,4 @@ python3 swebench_harness/official_eval.py \
 - 这里不自行定义 repo activation 或 image 语义，直接复用官方 `TestSpec`
 - `attach-swebench-instance.sh` 只负责 attach，不负责构建环境
 - 顶层执行模型是 batch-first；single-instance 只是筛选后的 batch 特例
-- CLI 形状尽量贴近 SWE-agent 的 batch instance source 配置，而不复用其 ACI / agent / hook 体系
+- 参数形状尽量贴近 SWE-agent 的 config-first + `instances.*` 配置，而不复用其 ACI / agent / hook 体系
