@@ -697,7 +697,9 @@ def main() -> int:
     write_jsonl(predictions_path, predictions)
 
     summary = summarize(records)
-    if not config.skip_eval and source.type in {"swe_bench", "huggingface"}:
+    if not predictions:
+        summary["eval_skipped_reason"] = "no predictions generated"
+    elif not config.skip_eval and source.type in {"swe_bench", "huggingface"}:
         summary["eval_return_code"] = subprocess.run(
             build_official_eval_command(config, predictions_path, eval_instance_ids),
             check=False,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -61,10 +62,38 @@ def build_command(args: argparse.Namespace) -> list[str]:
     return command
 
 
+def load_prediction_records(path: Path) -> list[dict[str, object]]:
+    if not path.exists():
+        raise SystemExit(f"predictions file does not exist: {path}")
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        return []
+    if path.suffix == ".json":
+        payload = json.loads(text)
+        if isinstance(payload, dict):
+            return [value for value in payload.values() if isinstance(value, dict)]
+        if isinstance(payload, list):
+            return [value for value in payload if isinstance(value, dict)]
+        raise SystemExit(f"unsupported predictions JSON payload: {path}")
+    records: list[dict[str, object]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        payload = json.loads(line)
+        if isinstance(payload, dict):
+            records.append(payload)
+    return records
+
+
 def main() -> int:
     args = parse_args()
     if importlib.util.find_spec("swebench") is None:
         raise SystemExit("official SWE-bench package is not installed; install it before running official_eval.py")
+    predictions_path = Path(args.predictions_path).resolve()
+    predictions = load_prediction_records(predictions_path)
+    if not predictions:
+        print(f"No predictions found in {predictions_path}; skipping official SWE-bench eval.", file=sys.stderr)
+        return 0
     command = build_command(args)
     return subprocess.run(command, check=False).returncode
 

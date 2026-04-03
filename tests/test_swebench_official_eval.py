@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import unittest
+from pathlib import Path
 
-from swebench_harness.official_eval import build_command
+from swebench_harness.official_eval import build_command, load_prediction_records
 
 
 class SwebenchOfficialEvalTest(unittest.TestCase):
@@ -33,6 +35,12 @@ class SwebenchOfficialEvalTest(unittest.TestCase):
         self.assertIn("900", command)
         self.assertIn("--instance_ids", command)
         self.assertIn("demo__1", command)
+
+    def test_load_prediction_records_returns_empty_for_empty_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "predictions.jsonl"
+            path.write_text("", encoding="utf-8")
+            self.assertEqual(load_prediction_records(path), [])
 
 
 if __name__ == "__main__":
