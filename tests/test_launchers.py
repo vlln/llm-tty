@@ -116,7 +116,10 @@ class LauncherScriptTest(unittest.TestCase):
 
             self.assertIn('tell_path="$helper_dir/tell"', result.stdout)
             self.assertIn('escape_path="$helper_dir/escape"', result.stdout)
-            self.assertIn('exec tell "__LLM_TTY_ESCAPE__"', result.stdout)
+            self.assertIn('helper_name="$(basename "$0")"', result.stdout)
+            self.assertIn('if [ "$helper_name" = "escape" ]; then', result.stdout)
+            self.assertIn('set -- "__LLM_TTY_ESCAPE__"', result.stdout)
+            self.assertIn('ln -sf "$tell_path" "$escape_path"', result.stdout)
             self.assertIn('if command -v python3 >/dev/null 2>&1; then', result.stdout)
 
 
