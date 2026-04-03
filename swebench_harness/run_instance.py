@@ -1,14 +1,6 @@
 from __future__ import annotations
 
-import argparse
 import json
-import os
-from pathlib import Path
-import shlex
-import subprocess
-import sys
-
-from swebench_harness.instance_runtime import export_git_diff
 
 
 def build_task_prompt(problem_statement: str) -> str:
@@ -32,85 +24,3 @@ def build_prediction_record(*, instance_id: str, model_name_or_path: str, patch:
         "model_name_or_path": model_name_or_path,
         "model_patch": patch,
     }
-
-
-def run_llm_tty(
-    *,
-    prompt: str,
-    llm_tty_root: Path,
-    container_name: str,
-    system_path: Path,
-    compact_path: Path,
-) -> int:
-    launcher_path = llm_tty_root / "swebench_harness" / "start-swebench-docker.sh"
-    command = [
-        sys.executable,
-        "-m",
-        "llm_tty.main",
-        "--launcher",
-        " ".join([shlex.quote(str(launcher_path)), shlex.quote(container_name)]),
-        "--system-file",
-        str(system_path),
-        "--compact-file",
-        str(compact_path),
-        "--suppress-print-tell-message",
-        "__LLM_TTY_ESCAPE__",
-        "-p",
-        prompt,
-    ]
-    process = subprocess.run(command, cwd=llm_tty_root)
-    return process.returncode
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run one SWE-bench task against an official instance container and export the resulting patch.")
-    parser.add_argument("--container-name", required=True, help="Running or creatable official SWE-bench instance container name.")
-    parser.add_argument("--problem-statement-file", required=True, help="Text file containing the task issue/problem statement.")
-    parser.add_argument("--patch-output", required=True, help="Path to write the exported patch.")
-    parser.add_argument("--instance-id", help="Optional SWE-bench instance id.")
-    parser.add_argument("--predictions-output", help="Optional path to write one SWE-bench predictions JSON record.")
-    parser.add_argument("--model-name", default=os.environ.get("LLM_MODEL", "llm-tty"), help="Value written into model_name_or_path when predictions are exported.")
-    parser.add_argument("--llm-tty-root", default=str(Path(__file__).resolve().parent.parent), help="Path to the llm-tty project root.")
-    return parser.parse_args()
-
-
-def main() -> int:
-    args = parse_args()
-    llm_tty_root = Path(args.llm_tty_root).resolve()
-    problem_statement = Path(args.problem_statement_file).read_text(encoding="utf-8")
-    patch_output = Path(args.patch_output).resolve()
-
-    system_path = llm_tty_root / "swebench_harness" / "SYSTEM.md"
-    compact_path = llm_tty_root / "swebench_harness" / "COMPACT.md"
-
-    return_code = run_llm_tty(
-        prompt=build_task_prompt(problem_statement),
-        llm_tty_root=llm_tty_root,
-        container_name=args.container_name,
-        system_path=system_path,
-        compact_path=compact_path,
-    )
-    if return_code != 0:
-        return return_code
-
-    patch = export_git_diff(container_name=args.container_name)
-    patch_output.parent.mkdir(parents=True, exist_ok=True)
-    patch_output.write_text(patch, encoding="utf-8")
-
-    if args.predictions_output:
-        if not args.instance_id:
-            raise SystemExit("--instance-id is required when --predictions-output is set")
-        record = build_prediction_record(
-            instance_id=args.instance_id,
-            model_name_or_path=args.model_name,
-            patch=patch,
-        )
-        predictions_output = Path(args.predictions_output).resolve()
-        predictions_output.parent.mkdir(parents=True, exist_ok=True)
-        predictions_output.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

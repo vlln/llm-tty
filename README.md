@@ -301,18 +301,7 @@ llm_tty/
 这个适配层包含：
 
 - 独立的 `SYSTEM.md` / `COMPACT.md`
-- Docker launcher `start-swebench-docker.sh`
-- 官方 instance runtime 解析与容器准备：`instance_runtime.py`
-- 单实例运行脚本 `run_instance.py`
-- 总入口脚本 `run_pipeline.py`
+- prompt / prediction record 辅助函数：`run_instance.py`
 - 官方评测转调脚本 `official_eval.py`
 
-它的职责是：
-
-- 通过官方 SWE-bench harness 解析并构建 `instance image`
-- 直接基于官方 instance container 启动 `llm-tty -p`
-- 让模型在官方 `/testbed` runtime 中直接修改仓库
-- 在模型调用 `escape` 后从容器中导出 `git diff`
-- 将导出的 patch 直接交给官方 SWE-bench harness
-
-现在提供的总入口 `run_pipeline.py`，用于列出实例或串联单实例的 instance runtime prepare -> agent -> official eval。
+其中环境构建和运行编排层已删除，避免把过时方案继续当成推荐架构。当前保留的是提示词、prediction 记录辅助函数和官方评测薄封装。
