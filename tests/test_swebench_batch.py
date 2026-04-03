@@ -8,10 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from swebench_harness.run_batch import (
+    InstanceSourceConfig,
+    apply_explicit_instance_ids,
     build_official_eval_command,
     build_paths,
+    load_instances,
     parse_slice,
-    select_instances,
+    resolve_eval_dataset_name,
     summarize,
 )
 
@@ -21,30 +24,37 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertEqual(parse_slice("1:5:2"), slice(1, 5, 2))
         self.assertEqual(parse_slice(""), slice(None))
 
-    def test_select_instances_applies_filter_slice_and_shuffle(self) -> None:
+    def test_load_instances_for_swe_bench_applies_filter_and_slice(self) -> None:
         rows = [
             {"instance_id": "a__1", "repo": "a", "problem_statement": "one"},
             {"instance_id": "a__2", "repo": "a", "problem_statement": "two"},
             {"instance_id": "b__1", "repo": "b", "problem_statement": "three"},
         ]
-        args = argparse.Namespace(
-            dataset_name="demo",
-            split="test",
-            instance_id=[],
-            instances_file=None,
-            filter="a__.*",
-            slice="0:1",
-            shuffle=False,
-            seed=0,
-        )
-        with patch("swebench_harness.run_batch.fetch_dataset_rows", return_value=rows):
-            selected = select_instances(args)
+        source = InstanceSourceConfig(type="swe_bench", subset="lite", split="dev", filter="a__.*", slice="0:1")
+        with patch("swebench_harness.run_batch.load_dataset_rows", return_value=rows):
+            selected = load_instances(source)
         self.assertEqual([row["instance_id"] for row in selected], ["a__1"])
+
+    def test_apply_explicit_instance_ids_filters_after_loading(self) -> None:
+        rows = [{"instance_id": "a__1"}, {"instance_id": "a__2"}]
+        selected = apply_explicit_instance_ids(rows, ["a__2"])
+        self.assertEqual([row["instance_id"] for row in selected], ["a__2"])
+
+    def test_resolve_eval_dataset_name_for_swe_bench(self) -> None:
+        source = InstanceSourceConfig(type="swe_bench", subset="lite", split="dev")
+        self.assertEqual(resolve_eval_dataset_name(source), "princeton-nlp/SWE-Bench_Lite")
 
     def test_build_official_eval_command_uses_batch_predictions(self) -> None:
         args = argparse.Namespace(
-            dataset_name="princeton-nlp/SWE-bench_Lite",
-            split="test",
+            instances_type="swe_bench",
+            instances_subset="lite",
+            instances_path_override=None,
+            instances_dataset_name=None,
+            instances_split="dev",
+            instances_path=None,
+            instances_filter=".*",
+            instances_slice="",
+            instances_shuffle=False,
             run_id="batch-demo",
             num_workers=4,
             cache_level="instance",
@@ -61,11 +71,11 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertIn("--max-workers", command)
         self.assertIn("4", command)
 
-    def test_build_paths_uses_batch_runs_directory(self) -> None:
+    def test_build_paths_uses_instance_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             paths = build_paths(Path(tmpdir), "demo__1")
-            self.assertEqual(paths["work_dir"], Path(tmpdir) / "runs" / "demo__1")
-            self.assertEqual(paths["prediction"], Path(tmpdir) / "runs" / "demo__1" / "prediction.json")
+            self.assertEqual(paths["work_dir"], Path(tmpdir) / "demo__1")
+            self.assertEqual(paths["prediction"], Path(tmpdir) / "demo__1" / "prediction.json")
 
     def test_summarize_counts_status_and_repo(self) -> None:
         summary = summarize(
@@ -77,6 +87,14 @@ class SwebenchBatchTest(unittest.TestCase):
         )
         self.assertEqual(summary["status_counts"]["completed"], 2)
         self.assertEqual(summary["repo_counts"]["a"], 2)
+
+    def test_load_instances_from_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "instances.json"
+            path.write_text(json.dumps([{"instance_id": "x__1", "problem_statement": "demo"}]), encoding="utf-8")
+            source = InstanceSourceConfig(type="file", path=str(path))
+            rows = load_instances(source)
+        self.assertEqual(rows[0]["instance_id"], "x__1")
 
 
 if __name__ == "__main__":

@@ -9,50 +9,88 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from swebench_harness.batch_worker import run_batch_instance
-from swebench_harness.instance_runtime import ensure_instance_container, fetch_dataset_rows, get_test_spec, remove_container
+from swebench_harness.instance_runtime import ensure_instance_container, get_test_spec, remove_container
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+SWE_BENCH_DATASET_MAPPING = {
+    "full": "princeton-nlp/SWE-Bench",
+    "verified": "princeton-nlp/SWE-Bench_Verified",
+    "lite": "princeton-nlp/SWE-Bench_Lite",
+    "multimodal": "princeton-nlp/SWE-Bench_Multimodal",
+    "multilingual": "swe-bench/SWE-Bench_Multilingual",
+}
+
+
+@dataclass(frozen=True)
+class InstanceSourceConfig:
+    type: Literal["swe_bench", "huggingface", "file"]
+    subset: str = "lite"
+    path_override: str | None = None
+    dataset_name: str | None = None
+    split: str = "dev"
+    path: str | None = None
+    filter: str = ".*"
+    slice: str = ""
+    shuffle: bool = False
+
+    @property
+    def id(self) -> str:
+        if self.type == "swe_bench":
+            return f"swe_bench_{self.subset}_{self.split}"
+        if self.type == "huggingface":
+            dataset_name = self.dataset_name or "unknown"
+            dataset_name = "".join(ch for ch in dataset_name if ch.isalnum() or ch in "-_")
+            return f"{dataset_name}_{self.split}"
+        path = Path(self.path or "instances")
+        return path.stem
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Batch-first SWE-bench runner: generate predictions with llm-tty, then hand the whole batch to official SWE-bench eval."
+        description="Batch-first SWE-bench runner aligned to SWE-agent-style instance sourcing and official SWE-bench evaluation."
     )
-    parser.add_argument("--dataset-name", default="princeton-nlp/SWE-bench_Lite", help="Official dataset name.")
-    parser.add_argument("--split", default="test", help="Dataset split.")
-    parser.add_argument("--instance-id", action="append", default=[], help="Select one or more explicit instance ids.")
-    parser.add_argument("--instances-file", help="Optional file listing one instance id per line.")
-    parser.add_argument("--filter", default=".*", help="Regex filter applied to instance ids after source loading.")
-    parser.add_argument("--slice", default="", help="Python-style slice expression applied after filtering.")
-    parser.add_argument("--shuffle", action="store_true", help="Shuffle selected instances before execution.")
-    parser.add_argument("--seed", type=int, default=0, help="Seed used when shuffling.")
+    parser.add_argument("--instances-type", choices=("swe_bench", "huggingface", "file"), default="swe_bench")
+    parser.add_argument("--instances-subset", choices=tuple(SWE_BENCH_DATASET_MAPPING.keys()), default="lite")
+    parser.add_argument("--instances-path-override", help="Override the dataset path used for --instances-type swe_bench.")
+    parser.add_argument("--instances-dataset-name", help="Dataset name for --instances-type huggingface.")
+    parser.add_argument("--instances-split", default="dev", help="Split for the chosen instance source.")
+    parser.add_argument("--instances-path", help="Path for --instances-type file.")
+    parser.add_argument("--instances-filter", default=".*", help="Regex applied to instance ids.")
+    parser.add_argument("--instances-slice", default="", help="Python-style slice applied after filtering.")
+    parser.add_argument("--instances-shuffle", action="store_true", help="Shuffle instances before filtering and slicing.")
+    parser.add_argument("--instance-id", action="append", default=[], help="Additional explicit instance ids to include after source loading.")
     parser.add_argument("--output-dir", help="Batch output directory. Defaults to swebench_harness/batches/<timestamp>.")
+    parser.add_argument("--suffix", default="", help="Optional suffix appended to the default output directory name.")
+    parser.add_argument("--env-var-path", help="Optional .env path, aligned with SWE-agent's env_var_path concept.")
     parser.add_argument("--model-name", help="Optional model_name_or_path override written into predictions.")
     parser.add_argument("--run-id", help="Run id shared by the batch and forwarded to official eval.")
-    parser.add_argument("--num-workers", type=int, default=1, help="Concurrent llm-tty workers. Mirrors SWE-agent batch style.")
-    parser.add_argument("--random-delay-multiplier", type=float, default=0.0, help="Random startup delay in seconds before each worker starts.")
+    parser.add_argument("--num-workers", type=int, default=1)
+    parser.add_argument("--random-delay-multiplier", type=float, default=0.3)
+    parser.add_argument("--redo-existing", action="store_true", help="Do not skip existing completed prediction artifacts.")
     parser.add_argument("--namespace", help='Optional image namespace. Use "none" to disable remote namespace pulls.')
     parser.add_argument("--report-dir", help="Optional report directory forwarded to official eval.")
-    parser.add_argument("--cache-level", choices=("none", "base", "env", "instance"), default="instance", help="Official eval cache policy.")
+    parser.add_argument("--cache-level", choices=("none", "base", "env", "instance"), default="instance")
     parser.add_argument("--clean", choices=("true", "false"), help="Optional clean flag forwarded to official eval.")
-    parser.add_argument("--force-rebuild", action="store_true", help="Force rebuild official instance images before execution.")
+    parser.add_argument("--force-rebuild", action="store_true")
     parser.add_argument("--timeout", help="Optional per-instance timeout in seconds for official eval.")
     parser.add_argument("--skip-eval", action="store_true", help="Only generate predictions; do not run official eval.")
     parser.add_argument("--list-instances", action="store_true", help="Print selected instances and exit.")
     return parser.parse_args()
 
 
-def load_dotenv(dotenv_path: Path) -> None:
-    if not dotenv_path.exists():
+def load_dotenv(dotenv_path: Path | None) -> None:
+    if dotenv_path is None or not dotenv_path.exists():
         return
     for line in dotenv_path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -66,9 +104,10 @@ def load_dotenv(dotenv_path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip())
 
 
-def default_output_dir() -> Path:
+def default_output_dir(source: InstanceSourceConfig, suffix: str) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    return PROJECT_ROOT / "swebench_harness" / "batches" / stamp
+    suffix_part = f"__{suffix}" if suffix else ""
+    return PROJECT_ROOT / "swebench_harness" / "batches" / f"{source.id}__{stamp}{suffix_part}"
 
 
 def utc_now_iso() -> str:
@@ -76,50 +115,86 @@ def utc_now_iso() -> str:
 
 
 def parse_slice(spec: str) -> slice:
-    if not spec:
+    if spec == "":
         return slice(None)
     parts = spec.split(":")
     if len(parts) > 3:
         raise SystemExit(f"invalid slice expression: {spec}")
-
-    def convert(value: str) -> int | None:
-        return None if value == "" else int(value)
-
-    values = [convert(part) for part in parts]
+    values = [None if part == "" else int(part) for part in parts]
     while len(values) < 3:
         values.append(None)
     return slice(values[0], values[1], values[2])
 
 
-def load_selected_ids(args: argparse.Namespace) -> set[str]:
-    selected = set(args.instance_id)
-    if args.instances_file:
-        path = Path(args.instances_file).resolve()
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#"):
-                selected.add(stripped)
-    return selected
+def source_config_from_args(args: argparse.Namespace) -> InstanceSourceConfig:
+    return InstanceSourceConfig(
+        type=getattr(args, "instances_type"),
+        subset=getattr(args, "instances_subset", "lite"),
+        path_override=getattr(args, "instances_path_override", None),
+        dataset_name=getattr(args, "instances_dataset_name", None),
+        split=getattr(args, "instances_split", "dev"),
+        path=getattr(args, "instances_path", None),
+        filter=getattr(args, "instances_filter", ".*"),
+        slice=getattr(args, "instances_slice", ""),
+        shuffle=getattr(args, "instances_shuffle", False),
+    )
 
 
-def select_instances(args: argparse.Namespace) -> list[dict[str, Any]]:
-    rows = fetch_dataset_rows(dataset_name=args.dataset_name, split=args.split)
-    explicit_ids = load_selected_ids(args)
-    pattern = re.compile(args.filter)
-    selected = [
-        row
-        for row in rows
-        if (not explicit_ids or str(row["instance_id"]) in explicit_ids) and pattern.search(str(row["instance_id"]))
-    ]
-    selected = selected[parse_slice(args.slice)]
-    if args.shuffle:
-        rng = random.Random(args.seed)
-        rng.shuffle(selected)
-    return selected
+def load_dataset_rows(dataset_name: str, split: str) -> list[dict[str, Any]]:
+    from datasets import load_dataset
+
+    return [dict(row) for row in load_dataset(dataset_name, split=split)]  # type: ignore[arg-type]
+
+
+def _filter_rows(rows: list[dict[str, Any]], *, filter_: str, slice_: str, shuffle: bool) -> list[dict[str, Any]]:
+    if shuffle:
+        rows = sorted(rows.copy(), key=lambda row: str(row["instance_id"]))
+        random.seed(42)
+        random.shuffle(rows)
+    pattern = re.compile(filter_)
+    rows = [row for row in rows if pattern.match(str(row["instance_id"]))]
+    return rows[parse_slice(slice_)]
+
+
+def _load_rows_from_file(path: Path) -> list[dict[str, Any]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, list):
+        raise SystemExit(f"instance file must contain a JSON list: {path}")
+    rows: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            raise SystemExit(f"instance file contains non-object entry: {path}")
+        rows.append(item)
+    return rows
+
+
+def load_instances(source: InstanceSourceConfig) -> list[dict[str, Any]]:
+    if source.type == "swe_bench":
+        dataset_name = source.path_override or SWE_BENCH_DATASET_MAPPING[source.subset]
+        rows = load_dataset_rows(dataset_name, source.split)
+        return _filter_rows(rows, filter_=source.filter, slice_=source.slice, shuffle=source.shuffle)
+
+    if source.type == "huggingface":
+        if not source.dataset_name:
+            raise SystemExit("--instances-dataset-name is required for --instances-type huggingface")
+        rows = load_dataset_rows(source.dataset_name, source.split)
+        return _filter_rows(rows, filter_=source.filter, slice_=source.slice, shuffle=source.shuffle)
+
+    if not source.path:
+        raise SystemExit("--instances-path is required for --instances-type file")
+    rows = _load_rows_from_file(Path(source.path).resolve())
+    return _filter_rows(rows, filter_=source.filter, slice_=source.slice, shuffle=source.shuffle)
+
+
+def apply_explicit_instance_ids(rows: list[dict[str, Any]], explicit_ids: list[str]) -> list[dict[str, Any]]:
+    if not explicit_ids:
+        return rows
+    explicit = set(explicit_ids)
+    return [row for row in rows if str(row["instance_id"]) in explicit]
 
 
 def build_paths(output_dir: Path, instance_id: str) -> dict[str, Path]:
-    work_dir = output_dir / "runs" / instance_id
+    work_dir = output_dir / instance_id
     return {
         "work_dir": work_dir,
         "logs": work_dir / "logs",
@@ -175,7 +250,11 @@ def classify_status(*, return_code: int, patch: str | None) -> str:
     return "completed"
 
 
-def run_one_instance(
+def should_skip_instance(*, prediction_path: Path, redo_existing: bool) -> bool:
+    return (not redo_existing) and prediction_path.exists()
+
+
+def run_instance(
     *,
     instance: dict[str, Any],
     output_dir: Path,
@@ -184,12 +263,27 @@ def run_one_instance(
     namespace: str | None,
     force_rebuild: bool,
     random_delay_multiplier: float,
+    redo_existing: bool,
 ) -> dict[str, Any]:
     instance_id = str(instance["instance_id"])
     paths = build_paths(output_dir, instance_id)
     paths["work_dir"].mkdir(parents=True, exist_ok=True)
     paths["logs"].mkdir(parents=True, exist_ok=True)
     paths["problem_statement"].write_text(str(instance["problem_statement"]).rstrip() + "\n", encoding="utf-8")
+
+    if should_skip_instance(prediction_path=paths["prediction"], redo_existing=redo_existing):
+        return {
+            "instance_id": instance_id,
+            "repo": str(instance.get("repo", "")),
+            "status": "skipped",
+            "return_code": 0,
+            "started_at": utc_now_iso(),
+            "finished_at": utc_now_iso(),
+            "work_dir": str(paths["work_dir"]),
+            "prediction_file": str(paths["prediction"]),
+            "patch_file": str(paths["patch"]),
+            "patch_empty": False,
+        }
 
     if random_delay_multiplier > 0:
         time.sleep(random.random() * random_delay_multiplier)
@@ -221,9 +315,9 @@ def run_one_instance(
             prediction_output=paths["prediction"],
         )
         patch = paths["patch"].read_text(encoding="utf-8") if paths["patch"].exists() else None
-        record = {
+        return {
             "instance_id": instance_id,
-            "repo": str(instance["repo"]),
+            "repo": str(instance.get("repo", "")),
             "status": classify_status(return_code=return_code, patch=patch),
             "return_code": return_code,
             "started_at": started_at,
@@ -233,7 +327,6 @@ def run_one_instance(
             "patch_file": str(paths["patch"]),
             "patch_empty": patch is None or patch.strip() == "",
         }
-        return record
     finally:
         if container_name:
             remove_container(container_name)
@@ -244,9 +337,9 @@ def build_official_eval_command(args: argparse.Namespace, predictions_path: Path
         sys.executable,
         str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
         "--dataset-name",
-        args.dataset_name,
+        resolve_eval_dataset_name(source_config_from_args(args)),
         "--split",
-        args.split,
+        args.instances_split,
         "--predictions-path",
         str(predictions_path),
         "--run-id",
@@ -271,18 +364,27 @@ def build_official_eval_command(args: argparse.Namespace, predictions_path: Path
     return command
 
 
+def resolve_eval_dataset_name(source: InstanceSourceConfig) -> str:
+    if source.type == "swe_bench":
+        return source.path_override or SWE_BENCH_DATASET_MAPPING[source.subset]
+    if source.type == "huggingface":
+        assert source.dataset_name is not None
+        return source.dataset_name
+    raise SystemExit("official SWE-bench batch eval only supports dataset-backed instance sources")
+
+
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     status_counts: dict[str, int] = {}
-    by_repo: dict[str, int] = {}
+    repo_counts: dict[str, int] = {}
     for record in records:
         status = str(record["status"])
-        repo = str(record["repo"])
+        repo = str(record.get("repo", ""))
         status_counts[status] = status_counts.get(status, 0) + 1
-        by_repo[repo] = by_repo.get(repo, 0) + 1
+        repo_counts[repo] = repo_counts.get(repo, 0) + 1
     return {
         "total_instances": len(records),
         "status_counts": dict(sorted(status_counts.items())),
-        "repo_counts": dict(sorted(by_repo.items())),
+        "repo_counts": dict(sorted(repo_counts.items())),
     }
 
 
@@ -293,18 +395,22 @@ def main() -> int:
     if args.random_delay_multiplier < 0:
         raise SystemExit("--random-delay-multiplier must be >= 0")
 
-    load_dotenv(PROJECT_ROOT / ".env")
+    env_var_path = Path(args.env_var_path).resolve() if args.env_var_path else PROJECT_ROOT / ".env"
+    load_dotenv(env_var_path)
+
+    source = source_config_from_args(args)
     namespace = None if args.namespace == "none" else args.namespace
-    selected = select_instances(args)
+    selected = apply_explicit_instance_ids(load_instances(source), args.instance_id)
     if not selected:
-        raise SystemExit("no SWE-bench instances selected")
+        raise SystemExit("no instances selected")
 
     if args.list_instances:
         for row in selected:
-            print(f"{row['instance_id']}\t{row['repo']}\t{str(row.get('problem_statement', '')).splitlines()[0]}")
+            title = str(row.get("problem_statement", "")).splitlines()[0]
+            print(f"{row['instance_id']}\t{row.get('repo', '')}\t{title}")
         return 0
 
-    output_dir = Path(args.output_dir).resolve() if args.output_dir else default_output_dir()
+    output_dir = Path(args.output_dir).resolve() if args.output_dir else default_output_dir(source, args.suffix)
     output_dir.mkdir(parents=True, exist_ok=True)
     run_id = args.run_id or f"llm-tty-batch-{output_dir.name}"
     args.run_id = run_id
@@ -313,33 +419,40 @@ def main() -> int:
         output_dir / "batch_manifest.json",
         {
             "created_at": utc_now_iso(),
-            "dataset_name": args.dataset_name,
-            "split": args.split,
             "run_id": run_id,
+            "instance_source": {
+                "type": source.type,
+                "subset": source.subset,
+                "path_override": source.path_override,
+                "dataset_name": source.dataset_name,
+                "split": source.split,
+                "path": source.path,
+                "filter": source.filter,
+                "slice": source.slice,
+                "shuffle": source.shuffle,
+            },
             "instance_ids": [str(row["instance_id"]) for row in selected],
-            "filter": args.filter,
-            "slice": args.slice,
-            "shuffle": args.shuffle,
-            "seed": args.seed,
             "num_workers": args.num_workers,
             "random_delay_multiplier": args.random_delay_multiplier,
+            "redo_existing": args.redo_existing,
             "cache_level": args.cache_level,
             "skip_eval": args.skip_eval,
         },
     )
 
     records: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=args.num_workers) as executor:
+    with ThreadPoolExecutor(max_workers=min(args.num_workers, len(selected))) as executor:
         futures = [
             executor.submit(
-                run_one_instance,
+                run_instance,
                 instance=row,
                 output_dir=output_dir,
                 run_id=run_id,
                 model_name=args.model_name,
                 namespace=namespace,
                 force_rebuild=args.force_rebuild,
-                random_delay_multiplier=args.random_delay_multiplier,
+                random_delay_multiplier=args.random_delay_multiplier * max(0, args.num_workers - 1),
+                redo_existing=args.redo_existing,
             )
             for row in selected
         ]
@@ -354,25 +467,28 @@ def main() -> int:
     records.sort(key=lambda item: str(item["instance_id"]))
     write_jsonl(output_dir / "results.jsonl", records)
 
-    prediction_records: list[dict[str, Any]] = []
+    predictions: list[dict[str, Any]] = []
+    eval_instance_ids: list[str] = []
     for record in records:
         prediction_path = Path(str(record["prediction_file"]))
         if prediction_path.exists():
-            prediction_records.append(json.loads(prediction_path.read_text(encoding="utf-8")))
+            predictions.append(json.loads(prediction_path.read_text(encoding="utf-8")))
+            if record["status"] != "skipped":
+                eval_instance_ids.append(str(record["instance_id"]))
     predictions_path = output_dir / "predictions.jsonl"
-    write_jsonl(predictions_path, prediction_records)
+    write_jsonl(predictions_path, predictions)
 
     summary = summarize(records)
-    eval_return_code = None
-    if not args.skip_eval:
-        eval_return_code = subprocess.run(
-            build_official_eval_command(args, predictions_path, [str(row["instance_id"]) for row in selected]),
+    if not args.skip_eval and source.type in {"swe_bench", "huggingface"}:
+        summary["eval_return_code"] = subprocess.run(
+            build_official_eval_command(args, predictions_path, eval_instance_ids),
             check=False,
         ).returncode
-        summary["eval_return_code"] = eval_return_code
+    elif not args.skip_eval:
+        summary["eval_skipped_reason"] = "official eval only supports dataset-backed instance sources"
 
     write_json(output_dir / "summary.json", summary)
-    return int(eval_return_code or 0)
+    return int(summary.get("eval_return_code", 0))
 
 
 if __name__ == "__main__":
