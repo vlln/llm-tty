@@ -39,11 +39,11 @@ def run_llm_tty(
     prompt: str,
     llm_tty_root: Path,
     container_name: str,
+    launcher_path: Path,
     system_path: Path,
     compact_path: Path,
     session_id: str,
 ) -> int:
-    launcher_path = llm_tty_root / "swebench_harness" / "attach-swebench-instance.sh"
     command = [
         sys.executable,
         "-m",
@@ -71,6 +71,9 @@ def run_batch_instance(
     instance_id: str,
     model_name: str,
     problem_statement: str,
+    system_path: Path,
+    compact_path: Path,
+    launcher_path: Path,
     patch_output: Path,
     prediction_output: Path,
 ) -> tuple[int, str]:
@@ -79,8 +82,9 @@ def run_batch_instance(
         prompt=build_task_prompt(problem_statement),
         llm_tty_root=llm_tty_root,
         container_name=container_name,
-        system_path=llm_tty_root / "swebench_harness" / "SYSTEM.md",
-        compact_path=llm_tty_root / "swebench_harness" / "COMPACT.md",
+        launcher_path=launcher_path,
+        system_path=system_path,
+        compact_path=compact_path,
         session_id=session_id,
     )
     if return_code != 0:

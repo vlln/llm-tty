@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 from swebench_harness.run_batch import (
     InstanceSourceConfig,
+    PromptBundleConfig,
     RunBatchConfig,
+    RuntimeConfig,
     build_official_eval_command,
     build_paths,
     config_from_args,
@@ -16,6 +18,7 @@ from swebench_harness.run_batch import (
     parse_slice,
     resolved_run_config_payload,
     resolve_eval_dataset_name,
+    snapshot_run_inputs,
     summarize,
     with_run_id,
 )
@@ -96,6 +99,10 @@ class SwebenchBatchTest(unittest.TestCase):
                         "  subset: lite",
                         "  split: test",
                         "  filter: '^pallets__flask-4045$'",
+                        "prompts:",
+                        "  system_file: swebench_harness/SYSTEM.md",
+                        "runtime:",
+                        "  launcher: swebench_harness/attach-swebench-instance.sh",
                         "num_workers: 2",
                     ]
                 ),
@@ -115,6 +122,9 @@ class SwebenchBatchTest(unittest.TestCase):
                     instances_filter=None,
                     instances_slice=None,
                     instances_shuffle=False,
+                    prompts_system_file=None,
+                    prompts_compact_file=None,
+                    runtime_launcher=None,
                     output_dir=None,
                     suffix="",
                     env_var_path=None,
@@ -135,6 +145,8 @@ class SwebenchBatchTest(unittest.TestCase):
             )
         self.assertEqual(config.instances.filter, "^pallets__flask-4045$")
         self.assertEqual(config.num_workers, 2)
+        self.assertEqual(config.prompts.system_file, "swebench_harness/SYSTEM.md")
+        self.assertEqual(config.runtime.launcher, "swebench_harness/attach-swebench-instance.sh")
 
     def test_with_run_id_preserves_instance_source_dataclass(self) -> None:
         config = RunBatchConfig(instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="test"))
@@ -153,6 +165,29 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertEqual(payload["run_id"], "demo-run")
         self.assertEqual(payload["instances"]["type"], "swe_bench")
         self.assertEqual(payload["selected_instance_ids"], ["demo__1", "demo__2"])
+
+    def test_snapshot_run_inputs_copies_prompt_and_launcher_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            system = tmp / "SYSTEM.md"
+            compact = tmp / "COMPACT.md"
+            launcher = tmp / "launcher.sh"
+            system.write_text("system", encoding="utf-8")
+            compact.write_text("compact", encoding="utf-8")
+            launcher.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+            config = RunBatchConfig(
+                instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="test"),
+                prompts=PromptBundleConfig(system_file=str(system), compact_file=str(compact)),
+                runtime=RuntimeConfig(launcher=str(launcher)),
+            )
+            snapped = snapshot_run_inputs(config, tmp / "batch")
+
+            self.assertTrue(Path(snapped.prompts.system_file).exists())
+            self.assertTrue(Path(snapped.prompts.compact_file).exists())
+            self.assertTrue(Path(snapped.runtime.launcher).exists())
+            self.assertEqual(Path(snapped.prompts.system_file).read_text(encoding="utf-8"), "system")
+            self.assertEqual(Path(snapped.prompts.compact_file).read_text(encoding="utf-8"), "compact")
 
 
 if __name__ == "__main__":

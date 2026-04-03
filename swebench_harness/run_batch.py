@@ -59,8 +59,21 @@ class InstanceSourceConfig:
 
 
 @dataclass(frozen=True)
+class PromptBundleConfig:
+    system_file: str = "swebench_harness/SYSTEM.md"
+    compact_file: str = "swebench_harness/COMPACT.md"
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    launcher: str = "swebench_harness/attach-swebench-instance.sh"
+
+
+@dataclass(frozen=True)
 class RunBatchConfig:
     instances: InstanceSourceConfig
+    prompts: PromptBundleConfig = PromptBundleConfig()
+    runtime: RuntimeConfig = RuntimeConfig()
     output_dir: str = "DEFAULT"
     suffix: str = ""
     env_var_path: str | None = None
@@ -93,6 +106,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--instances.filter", dest="instances_filter")
     parser.add_argument("--instances.slice", dest="instances_slice")
     parser.add_argument("--instances.shuffle", dest="instances_shuffle", action="store_true")
+    parser.add_argument("--prompts.system_file", dest="prompts_system_file")
+    parser.add_argument("--prompts.compact_file", dest="prompts_compact_file")
+    parser.add_argument("--runtime.launcher", dest="runtime_launcher")
     parser.add_argument("--output_dir", help="Batch output directory. Defaults to swebench_harness/batches/<timestamp>.")
     parser.add_argument("--suffix", default="", help="Optional suffix appended to the default output directory name.")
     parser.add_argument("--env_var_path", help="Optional .env path, aligned with SWE-agent's env_var_path concept.")
@@ -190,6 +206,8 @@ def _load_config_file(path: Path) -> dict[str, Any]:
 def config_from_args(args: argparse.Namespace) -> RunBatchConfig:
     merged: dict[str, Any] = {
         "instances": {"type": "swe_bench", "subset": "lite", "split": "dev", "filter": ".*", "slice": "", "shuffle": False},
+        "prompts": {"system_file": "swebench_harness/SYSTEM.md", "compact_file": "swebench_harness/COMPACT.md"},
+        "runtime": {"launcher": "swebench_harness/attach-swebench-instance.sh"},
         "output_dir": "DEFAULT",
         "suffix": "",
         "env_var_path": None,
@@ -226,6 +244,21 @@ def config_from_args(args: argparse.Namespace) -> RunBatchConfig:
             }.items()
             if value is not None
         },
+        "prompts": {
+            key: value
+            for key, value in {
+                "system_file": args.prompts_system_file,
+                "compact_file": args.prompts_compact_file,
+            }.items()
+            if value is not None
+        },
+        "runtime": {
+            key: value
+            for key, value in {
+                "launcher": args.runtime_launcher,
+            }.items()
+            if value is not None
+        },
         "output_dir": args.output_dir,
         "suffix": args.suffix if args.suffix != "" else None,
         "env_var_path": args.env_var_path,
@@ -251,7 +284,12 @@ def config_from_args(args: argparse.Namespace) -> RunBatchConfig:
             if value is not None and value != {}
         },
     )
-    return RunBatchConfig(instances=InstanceSourceConfig(**merged["instances"]), **{k: v for k, v in merged.items() if k != "instances"})
+    return RunBatchConfig(
+        instances=InstanceSourceConfig(**merged["instances"]),
+        prompts=PromptBundleConfig(**merged["prompts"]),
+        runtime=RuntimeConfig(**merged["runtime"]),
+        **{k: v for k, v in merged.items() if k not in {"instances", "prompts", "runtime"}},
+    )
 
 
 def load_dataset_rows(dataset_name: str, split: str) -> list[dict[str, Any]]:
@@ -329,6 +367,49 @@ def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
 
 
+def resolve_project_path(path_str: str) -> Path:
+    path = Path(path_str)
+    return path.resolve() if path.is_absolute() else (PROJECT_ROOT / path).resolve()
+
+
+def snapshot_run_inputs(config: RunBatchConfig, output_dir: Path) -> RunBatchConfig:
+    inputs_dir = output_dir / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+
+    system_src = resolve_project_path(config.prompts.system_file)
+    compact_src = resolve_project_path(config.prompts.compact_file)
+    launcher_src = resolve_project_path(config.runtime.launcher)
+    system_dst = inputs_dir / "SYSTEM.md"
+    compact_dst = inputs_dir / "COMPACT.md"
+    launcher_dst = inputs_dir / launcher_src.name
+    system_dst.write_text(system_src.read_text(encoding="utf-8"), encoding="utf-8")
+    compact_dst.write_text(compact_src.read_text(encoding="utf-8"), encoding="utf-8")
+    launcher_dst.write_text(launcher_src.read_text(encoding="utf-8"), encoding="utf-8")
+    launcher_dst.chmod(launcher_src.stat().st_mode)
+
+    return RunBatchConfig(
+        instances=config.instances,
+        prompts=PromptBundleConfig(system_file=str(system_dst.resolve()), compact_file=str(compact_dst.resolve())),
+        runtime=RuntimeConfig(launcher=str(launcher_dst.resolve())),
+        output_dir=config.output_dir,
+        suffix=config.suffix,
+        env_var_path=config.env_var_path,
+        model_name=config.model_name,
+        run_id=config.run_id,
+        num_workers=config.num_workers,
+        random_delay_multiplier=config.random_delay_multiplier,
+        redo_existing=config.redo_existing,
+        namespace=config.namespace,
+        report_dir=config.report_dir,
+        cache_level=config.cache_level,
+        clean=config.clean,
+        force_rebuild=config.force_rebuild,
+        timeout=config.timeout,
+        skip_eval=config.skip_eval,
+        list_instances=config.list_instances,
+    )
+
+
 def write_instance_manifest(
     *,
     path: Path,
@@ -374,6 +455,8 @@ def run_instance(
     output_dir: Path,
     run_id: str,
     model_name: str | None,
+    prompts: PromptBundleConfig,
+    runtime: RuntimeConfig,
     namespace: str | None,
     force_rebuild: bool,
     random_delay_multiplier: float,
@@ -425,6 +508,9 @@ def run_instance(
             instance_id=instance_id,
             model_name=model_name or os.environ.get("LLM_MODEL", "llm-tty"),
             problem_statement=str(instance["problem_statement"]),
+            system_path=Path(prompts.system_file),
+            compact_path=Path(prompts.compact_file),
+            launcher_path=Path(runtime.launcher),
             patch_output=paths["patch"],
             prediction_output=paths["prediction"],
         )
@@ -507,6 +593,8 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
 def with_run_id(config: RunBatchConfig, run_id: str) -> RunBatchConfig:
     return RunBatchConfig(
         instances=config.instances,
+        prompts=config.prompts,
+        runtime=config.runtime,
         output_dir=config.output_dir,
         suffix=config.suffix,
         env_var_path=config.env_var_path,
@@ -558,6 +646,7 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
     run_id = config.run_id or f"llm-tty-batch-{output_dir.name}"
     config = with_run_id(config, run_id)
+    config = snapshot_run_inputs(config, output_dir)
 
     write_yaml(
         output_dir / "run_batch.config.yaml",
@@ -576,6 +665,8 @@ def main() -> int:
                 output_dir=output_dir,
                 run_id=run_id,
                 model_name=config.model_name,
+                prompts=config.prompts,
+                runtime=config.runtime,
                 namespace=namespace,
                 force_rebuild=config.force_rebuild,
                 random_delay_multiplier=config.random_delay_multiplier * max(0, config.num_workers - 1),

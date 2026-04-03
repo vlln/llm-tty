@@ -52,6 +52,11 @@ instances:
   split: test
   filter: "pallets__flask-.*"
   slice: "0:4"
+prompts:
+  system_file: swebench_harness/SYSTEM.md
+  compact_file: swebench_harness/COMPACT.md
+runtime:
+  launcher: swebench_harness/attach-swebench-instance.sh
 num_workers: 2
 ```
 
@@ -111,6 +116,16 @@ run_batch.config.yaml
 ```
 
 它对齐的是 SWE-agent 的 `run_batch.config.yaml` 思路，而不是我们自造的 manifest。
+同时会把本次实际使用的输入文件复制到 batch 目录下的 `inputs/`：
+
+```text
+inputs/
+  SYSTEM.md
+  COMPACT.md
+  attach-swebench-instance.sh
+```
+
+`run_batch.config.yaml` 会直接引用这些固化副本。也就是说，这份配置既是记录，也是该次运行真正使用的输入定义。
 
 手动重跑 batch 分析：
 
@@ -125,6 +140,7 @@ python3 swebench_harness/analyze_batch.py /path/to/swebench_harness/batches/<bat
 - `attach-swebench-instance.sh` 只负责 attach，不负责构建环境
 - `escape` 是实例环境中的完成信号；触发后 worker 会返回 batch runner，随后继续导出 patch 并进入 official eval
 - `run_batch.config.yaml` 是该次运行的固化配置记录
+- `prompts.*` 和 `runtime.launcher` 是 run config 的一部分；运行时会先复制成 batch 目录下的固化副本，再实际使用
 - `analysis.json` 会同时汇总官方 eval 结果和 `llm-tty` session 行为，例如 `escape` 是否成功、是否 fallback 到 `exit`
 - 顶层执行模型是 batch-first；single-instance 只是筛选后的 batch 特例
 - 参数形状尽量贴近 SWE-agent 的 config-first + `instances.*` 配置，而不复用其 ACI / agent / hook 体系
