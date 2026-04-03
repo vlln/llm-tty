@@ -3,23 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -P "$SCRIPT_DIR/.." && pwd)"
-repo_path="${1:-}"
-image="${2:-}"
+container_name="${1:-}"
 tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
 tell_helper="$(<"$PROJECT_ROOT/bin/tell")"
 tell_helper_b64="$(printf '%s' "$tell_helper" | base64 -w0)"
 
-if [[ -z "$repo_path" ]]; then
-  echo "repo path is required: pass it as the first argument" >&2
+if [[ -z "$container_name" ]]; then
+  echo "container name is required: pass it as the first argument" >&2
   exit 1
 fi
-
-if [[ -z "$image" ]]; then
-  echo "image is required: pass the official SWE-bench env image as the second argument" >&2
-  exit 1
-fi
-
-repo_path="$(cd "$repo_path" && pwd)"
 
 if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
   cat <<EOF
@@ -54,18 +46,21 @@ PY
 )"
 fi
 
-docker run --rm -it \
-  -v "$repo_path:/workspace" \
-  -w /workspace \
+docker start "$container_name" >/dev/null
+
+docker exec -it \
+  -w /testbed \
   -e LLM_TTY_TELL_URL="$container_tell_url" \
   -e LLM_TTY_TELL_HELPER_B64="$tell_helper_b64" \
-  "$image" \
+  "$container_name" \
   /bin/bash -lc '
 set -euo pipefail
+source /opt/miniconda3/bin/activate
+conda activate testbed
 helper_dir=${TMPDIR:-/tmp}/llm-tty-swebench-bin.$$
 mkdir -p "$helper_dir"
 printf "%s" "$LLM_TTY_TELL_HELPER_B64" | base64 -d >"$helper_dir/tell"
-cat >"$helper_dir/escape" <<'EOF'
+cat >"$helper_dir/escape" <<'"'"'EOF'"'"'
 #!/usr/bin/env sh
 set -eu
 if [ "$#" -eq 0 ]; then
