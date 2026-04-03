@@ -18,7 +18,7 @@
 - `configs/lite-flask.yaml`: 仓库内置的最小可运行 batch config 样例
 - `run_lite_flask_batch.sh`: 一条命令启动内置样例 config
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
-- `analyze_experiment.py`: 对实验产物做离线分析
+- `analyze_batch.py`: 对 batch 产物做离线分析，优先汇总官方 eval 结果，并补充 `llm-tty` 行为摘要
 
 ## 当前架构
 
@@ -32,6 +32,7 @@
    - 实例环境会注入 `escape` helper，模型调用 `escape "summary"` 时会把控制权交还给 `llm-tty`
 5. 每个 worker 导出一个 prediction record
 6. 整批 predictions 一次性交给官方 `run_evaluation`
+7. batch 结束后自动生成 `analysis.json`
 
 这里的环境准备完全复用官方 SWE-bench：
 
@@ -103,11 +104,18 @@ python3 swebench_harness/official_eval.py \
   --run-id demo-run
 ```
 
+手动重跑 batch 分析：
+
+```bash
+python3 swebench_harness/analyze_batch.py /path/to/swebench_harness/batches/<batch-id>
+```
+
 ## 注意
 
 - 当前实现依赖官方 `swebench` Python 包
 - 这里不自行定义 repo activation 或 image 语义，直接复用官方 `TestSpec`
 - `attach-swebench-instance.sh` 只负责 attach，不负责构建环境
 - `escape` 是实例环境中的完成信号；触发后 worker 会返回 batch runner，随后继续导出 patch 并进入 official eval
+- `analysis.json` 会同时汇总官方 eval 结果和 `llm-tty` session 行为，例如 `escape` 是否成功、是否 fallback 到 `exit`
 - 顶层执行模型是 batch-first；single-instance 只是筛选后的 batch 特例
 - 参数形状尽量贴近 SWE-agent 的 config-first + `instances.*` 配置，而不复用其 ACI / agent / hook 体系

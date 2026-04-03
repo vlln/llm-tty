@@ -23,6 +23,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(args.command, "run")
         self.assertEqual(args.prompt, "hello")
 
+    def test_parse_args_supports_explicit_run_session_id(self) -> None:
+        args = parse_args(["--run-session-id", "demo-session", "hello"])
+        self.assertEqual(args.command, "run")
+        self.assertEqual(args.run_session_id, "demo-session")
+        self.assertEqual(args.prompt, "hello")
+
     def test_parse_args_supports_resume_subcommand(self) -> None:
         args = parse_args(["resume", "session-1", "continue"])
         self.assertEqual(args.command, "resume")

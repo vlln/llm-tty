@@ -75,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("-p", "--print", action="store_true", dest="print_mode", help="Print tty output and exit when the session ends or tell is triggered.")
 
     run_parser = subparsers.add_parser("run", parents=[common], help="Start a new session.")
+    run_parser.add_argument("--run-session-id", help="Optional explicit session id for a new run.")
     run_parser.add_argument("prompt", nargs="?", default="", help="Your prompt")
 
     resume_parser = subparsers.add_parser("resume", parents=[common], help="Resume from a saved session directory.")
@@ -97,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     project_root = Path(__file__).resolve().parent.parent
-    session_id = args.session_id if args.command == "resume" else generate_session_id()
+    session_id = args.session_id if args.command == "resume" else (args.run_session_id or generate_session_id())
     session_dir = project_root / "session" / session_id
     if args.command == "resume" and not session_dir.exists():
         raise RuntimeError(f"session not found: {session_id}")

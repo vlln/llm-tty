@@ -17,6 +17,7 @@ from typing import Any, Literal
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from swebench_harness.analyze_batch import analyze_batch_dir
 from swebench_harness.batch_worker import run_batch_instance
 from swebench_harness.instance_runtime import ensure_instance_container, get_test_spec, remove_container
 
@@ -410,7 +411,7 @@ def run_instance(
             container_name=container_name,
             namespace=namespace,
         )
-        return_code = run_batch_instance(
+        return_code, session_id = run_batch_instance(
             llm_tty_root=PROJECT_ROOT,
             container_name=container_name,
             instance_id=instance_id,
@@ -427,6 +428,8 @@ def run_instance(
             "return_code": return_code,
             "started_at": started_at,
             "finished_at": utc_now_iso(),
+            "session_id": session_id,
+            "session_dir": str((PROJECT_ROOT / "session" / session_id).resolve()),
             "work_dir": str(paths["work_dir"]),
             "prediction_file": str(paths["prediction"]),
             "patch_file": str(paths["patch"]),
@@ -577,6 +580,10 @@ def main() -> int:
     elif not config.skip_eval:
         summary["eval_skipped_reason"] = "official eval only supports dataset-backed instance sources"
 
+    analysis = analyze_batch_dir(output_dir)
+    summary["analysis_file"] = str((output_dir / "analysis.json").resolve())
+    summary["analysis_completion_mode_counts"] = analysis["completion_mode_counts"]
+    summary["analysis_eval_outcome_counts"] = analysis["eval_outcome_counts"]
     write_json(output_dir / "summary.json", summary)
     return int(summary.get("eval_return_code", 0))
 

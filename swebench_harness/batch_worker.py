@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+from time import time_ns
 
 from swebench_harness.instance_runtime import export_git_diff
 
@@ -40,12 +41,15 @@ def run_llm_tty(
     container_name: str,
     system_path: Path,
     compact_path: Path,
+    session_id: str,
 ) -> int:
     launcher_path = llm_tty_root / "swebench_harness" / "attach-swebench-instance.sh"
     command = [
         sys.executable,
         "-m",
         "llm_tty.main",
+        "--run-session-id",
+        session_id,
         "--launcher",
         " ".join([shlex.quote(str(launcher_path)), shlex.quote(container_name)]),
         "--system-file",
@@ -69,16 +73,18 @@ def run_batch_instance(
     problem_statement: str,
     patch_output: Path,
     prediction_output: Path,
-) -> int:
+) -> tuple[int, str]:
+    session_id = f"swebench-{instance_id}-{time_ns()}"
     return_code = run_llm_tty(
         prompt=build_task_prompt(problem_statement),
         llm_tty_root=llm_tty_root,
         container_name=container_name,
         system_path=llm_tty_root / "swebench_harness" / "SYSTEM.md",
         compact_path=llm_tty_root / "swebench_harness" / "COMPACT.md",
+        session_id=session_id,
     )
     if return_code != 0:
-        return return_code
+        return return_code, session_id
 
     patch = export_git_diff(container_name=container_name)
     patch_output.parent.mkdir(parents=True, exist_ok=True)
@@ -98,4 +104,4 @@ def run_batch_instance(
         + "\n",
         encoding="utf-8",
     )
-    return 0
+    return 0, session_id
