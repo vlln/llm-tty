@@ -15,6 +15,8 @@
 - `attach-swebench-instance.sh`: 进入已经准备好的 official instance container
 - `batch_worker.py`: 单个 batch worker 的 llm-tty attach 与 patch 导出
 - `run_batch.py`: 顶层 batch-first 入口，负责实例选择、并发运行、整批 predictions、整批 official eval
+- `configs/lite-flask.yaml`: 仓库内置的最小可运行 batch config 样例
+- `run_lite_flask_batch.sh`: 一条命令启动内置样例 config
 - `official_eval.py`: 薄封装，调用官方 `swebench.harness.run_evaluation`
 - `analyze_experiment.py`: 对实验产物做离线分析
 
@@ -55,6 +57,23 @@ num_workers: 2
 
 ```bash
 python3 swebench_harness/run_batch.py --config /path/to/batch.yaml
+```
+
+仓库内置了一个可直接运行的最小入口：
+
+```bash
+./swebench_harness/run_lite_flask_batch.sh
+```
+
+默认使用：
+
+- `swebench_harness/configs/lite-flask.yaml`
+- 项目根目录的 `.venv-swebench-e2e/bin/python`（如果存在）
+
+如需覆盖 config：
+
+```bash
+LLM_TTY_SWEBENCH_CONFIG=/path/to/batch.yaml ./swebench_harness/run_lite_flask_batch.sh
 ```
 
 单实例只是 batch 的一个特例：

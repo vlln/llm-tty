@@ -1,0 +1,8 @@
+instances:
+  type: swe_bench
+  subset: lite
+  split: test
+  filter: "^pallets__flask-"
+  slice: "0:4"
+num_workers: 2
+cache_level: instance
