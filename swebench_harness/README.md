@@ -29,6 +29,7 @@
    `instances.type / instances.subset / instances.path_override / instances.dataset_name / instances.split / instances.path / instances.filter / instances.slice / instances.shuffle`
 3. 每个 worker 通过 `instance_runtime.py` 用官方 `TestSpec` 和 `build_container(...)` 生成 instance 容器
 4. `llm-tty` 通过 `attach-swebench-instance.sh` 进入该容器的 `/testbed`
+   - 实例环境会注入 `escape` helper，模型调用 `escape "summary"` 时会把控制权交还给 `llm-tty`
 5. 每个 worker 导出一个 prediction record
 6. 整批 predictions 一次性交给官方 `run_evaluation`
 
@@ -107,5 +108,6 @@ python3 swebench_harness/official_eval.py \
 - 当前实现依赖官方 `swebench` Python 包
 - 这里不自行定义 repo activation 或 image 语义，直接复用官方 `TestSpec`
 - `attach-swebench-instance.sh` 只负责 attach，不负责构建环境
+- `escape` 是实例环境中的完成信号；触发后 worker 会返回 batch runner，随后继续导出 patch 并进入 official eval
 - 顶层执行模型是 batch-first；single-instance 只是筛选后的 batch 特例
 - 参数形状尽量贴近 SWE-agent 的 config-first + `instances.*` 配置，而不复用其 ACI / agent / hook 体系

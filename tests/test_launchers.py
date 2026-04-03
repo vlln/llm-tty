@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import stat
 import subprocess
 import tempfile
@@ -52,6 +53,70 @@ class LauncherScriptTest(unittest.TestCase):
         self.assertEqual(args[:2], ["-tt", "user@example.test"])
         self.assertNotIn("-R", args)
         self.assertIn("export LLM_TTY_TELL_URL=http://example.test:9590/tell", args[2])
+
+    def test_attach_swebench_instance_describe_uses_non_tell_ready_command(self) -> None:
+        env = os.environ.copy()
+        env["LLM_TTY_TELL_URL"] = "http://127.0.0.1:9590"
+        env["LLM_TTY_LAUNCHER_MODE"] = "describe"
+
+        result = subprocess.run(
+            ["/usr/bin/bash", str(self.project_root / "swebench_harness" / "attach-swebench-instance.sh"), "demo-container"],
+            check=True,
+            text=True,
+            capture_output=True,
+            env=env,
+        )
+
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["display_name"], "swebench-instance")
+        self.assertEqual(payload["ready_command"], "printf 'Environment is ready. Waiting for the task.\\n'")
+
+    def test_attach_swebench_instance_injects_escape_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_docker = Path(tmpdir) / "docker"
+            fake_docker.write_text(
+                textwrap.dedent(
+                    """\
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    cmd="${1:-}"
+                    shift || true
+                    case "$cmd" in
+                      inspect)
+                        printf '%s\n' "172.17.0.1"
+                        ;;
+                      start)
+                        exit 0
+                        ;;
+                      exec)
+                        printf '%s\n' "$@"
+                        ;;
+                      *)
+                        echo "unexpected docker subcommand: $cmd" >&2
+                        exit 1
+                        ;;
+                    esac
+                    """
+                ),
+                encoding="utf-8",
+            )
+            fake_docker.chmod(fake_docker.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{tmpdir}:{env['PATH']}"
+            env["LLM_TTY_TELL_URL"] = "http://127.0.0.1:9590"
+
+            result = subprocess.run(
+                ["/usr/bin/bash", str(self.project_root / "swebench_harness" / "attach-swebench-instance.sh"), "demo-container"],
+                check=True,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+
+            self.assertIn('helper_path="$helper_dir/escape"', result.stdout)
+            self.assertIn('message="__LLM_TTY_ESCAPE__"', result.stdout)
+            self.assertNotIn('helper_path="$helper_dir/tell"', result.stdout)
 
 
 if __name__ == "__main__":
