@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from llm_tty.environment import EnvironmentSpec, SHELL_BLOCK_SUBMIT_MODE, shell_block_command
+from llm_tty.llm_client import LLMError
 from llm_tty.pty_bridge import Frame
 from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
@@ -67,6 +68,15 @@ class FakeLLMReplyClient:
 
     def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
         return self.reply
+
+
+class FlakyLLMClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
+        self.calls += 1
+        raise LLMError("empty assistant content")
 
 
 class RuntimeTest(unittest.TestCase):
@@ -669,6 +679,36 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(calls, 1)
         self.assertEqual(turn.output, "ok\nuser@host:~$ ")
         self.assertEqual(turn.prompt, "user@host:~$ ")
+
+    def test_runtime_retries_llm_failures_five_times_before_failing(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            flaky_client = FlakyLLMClient()
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", lambda: flaky_client),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+                exit_code = runtime.run("inspect")
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(flaky_client.calls, 5)
 
 if __name__ == "__main__":
     unittest.main()

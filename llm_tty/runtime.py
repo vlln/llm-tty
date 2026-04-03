@@ -134,7 +134,7 @@ class SessionRuntime:
     def _get_llm_reply(self) -> str:
         self.context.compact_if_needed()
         last_error: Exception | None = None
-        for _ in range(3):
+        for _ in range(LLM_REPLY_MAX_ATTEMPTS):
             try:
                 if reply := self.client.complete(self.context.messages()).strip():
                     return reply
@@ -196,3 +196,4 @@ def create_session_runtime(
         detector=detector, environment=environment,
         client=client, context=context, bridge=bridge,
     )
+LLM_REPLY_MAX_ATTEMPTS = 5
