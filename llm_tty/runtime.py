@@ -175,7 +175,10 @@ def create_session_runtime(
     system_prompt = system_prompt_file.read_text(encoding="utf-8").strip()
     compact_prompt = compact_prompt_file.read_text(encoding="utf-8").strip()
 
-    client = LLMClient()
+    try:
+        client = LLMClient(artifact_dir=session_store.session_dir / "llm_response_artifacts")
+    except TypeError:
+        client = LLMClient()
     compact_settings = load_compact_settings(getattr(client, "model", None))
     context = ContextManager(
         summarize_fn=lambda msgs: client.complete([{"role": "system", "content": compact_prompt}, *msgs]),
