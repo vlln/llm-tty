@@ -44,43 +44,22 @@ fi
 
 docker start "$container_name" >/dev/null
 
-container_script=""
-printf -v container_script '%sexport LLM_TTY_TELL_URL=%q\n' "$container_script" "$container_tell_url"
-container_script+=$'helper_dir="${TMPDIR:-/tmp}/llm-tty-bin.$$"\n'
-container_script+=$'mkdir -p "$helper_dir"\n'
-container_script+=$'tell_path="$helper_dir/tell"\n'
-container_script+='cat >"$tell_path" <<'\''__LLM_TTY_TELL__'\'''
-container_script+=$'\n'
-container_script+=$'#!/usr/bin/env sh\n'
-container_script+=$'set -eu\n'
-container_script+=$'\n'
-container_script+=$'helper_name="$(basename "$0")"\n'
-container_script+=$'tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"\n'
-container_script+=$'if [ "$helper_name" = "escape" ]; then\n'
-container_script+=$'  if [ "$#" -eq 0 ]; then\n'
-container_script+=$'    echo "usage: escape <summary>" >&2\n'
-container_script+=$'    exit 2\n'
-container_script+=$'  fi\n'
-container_script+=$'  set -- "__LLM_TTY_ESCAPE__"\n'
-container_script+=$'fi\n'
-container_script+=$'message="$*"\n'
-container_script+=$'if command -v python3 >/dev/null 2>&1; then\n'
-container_script+=$'  exec python3 -c '\''import sys, urllib.parse, urllib.request; url=sys.argv[1]; message=sys.argv[2]; body=urllib.parse.urlencode({"tell": message}).encode("utf-8"); response=urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST")); sys.stdout.buffer.write(response.read())'\'' "$tell_url" "$message"\n'
-container_script+=$'fi\n'
-container_script+=$'\n'
-container_script+=$'if command -v curl >/dev/null 2>&1; then\n'
-container_script+=$'  exec curl --fail --silent --show-error -X POST "$tell_url" --data-urlencode "tell=$message"\n'
-container_script+=$'fi\n'
-container_script+=$'\n'
-container_script+=$'echo "tell helper requires curl or python3" >&2\n'
-container_script+=$'exit 127\n'
-container_script+=$'__LLM_TTY_TELL__\n'
-container_script+=$'chmod +x "$tell_path"\n'
-container_script+=$'escape_path="$helper_dir/escape"\n'
-container_script+=$'ln -sf "$tell_path" "$escape_path"\n'
-container_script+=$'export PATH="$helper_dir:$PATH"\n'
-container_script+=$'source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || conda activate testbed >/dev/null 2>&1 || true\n'
-container_script+=$'export PS1="[\\t] \\u@\\h:\\w\\$ "\n'
-container_script+=$'exec bash -i\n'
+helper_src="$SCRIPT_DIR/attach-swebench-helper.sh"
+helper_dir="/tmp/llm-tty-bin"
+tell_path="$helper_dir/tell"
+escape_path="$helper_dir/escape"
+
+docker exec "$container_name" /bin/bash -lc "$(printf 'mkdir -p %q' "$helper_dir")" >/dev/null
+docker cp "$helper_src" "${container_name}:${tell_path}"
+docker exec "$container_name" /bin/bash -lc "$(printf 'chmod +x %q && ln -sf %q %q' "$tell_path" "$tell_path" "$escape_path")" >/dev/null
+
+container_script="$(cat <<EOF
+export LLM_TTY_TELL_URL=$(printf '%q' "$container_tell_url")
+export PATH=$(printf '%q' "$helper_dir"):\$PATH
+source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || conda activate testbed >/dev/null 2>&1 || true
+export PS1="[\\t] \\u@\\h:\\w\\$ "
+exec bash -i
+EOF
+)"
 
 exec docker exec -it -w /testbed "$container_name" /bin/bash -lc "$container_script"

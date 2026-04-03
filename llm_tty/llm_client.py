@@ -72,7 +72,21 @@ class LLMClient:
                     + f", body={_snippet(raw_body)!r}"
                     + (f", artifact={artifact_path}" if artifact_path is not None else "")
                 ) from exc
-            return body["choices"][0]["message"]["content"].strip()
+            choice = body["choices"][0]
+            message = choice["message"]
+            content = message["content"]
+            if content is None:
+                artifact_path = self._write_response_artifact(
+                    "empty_assistant_content",
+                    raw_body,
+                    {"status": status, "content_type": content_type},
+                )
+                raise LLMError(
+                    "empty assistant content"
+                    + f", body={_snippet(raw_body)!r}"
+                    + (f", artifact={artifact_path}" if artifact_path is not None else "")
+                )
+            return content.strip()
         except error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             artifact_path = self._write_response_artifact(
@@ -88,7 +102,24 @@ class LLMClient:
             raise LLMError(f"chat completion failed: {exc.reason}") from exc
         except (TimeoutError, socket.timeout) as exc:
             raise LLMError("chat completion failed: timed out") from exc
-        except (KeyError, IndexError, TypeError) as exc:
+        except KeyError as exc:
+            artifact_path = self._write_response_artifact(
+                "empty_assistant_content" if exc.args and exc.args[0] == "content" else "unexpected_response_payload",
+                raw_body,
+                {"status": status, "content_type": content_type},
+            )
+            if exc.args and exc.args[0] == "content":
+                raise LLMError(
+                    "empty assistant content"
+                    + (f", body={_snippet(raw_body)!r}" if raw_body else "")
+                    + (f", artifact={artifact_path}" if artifact_path is not None else "")
+                ) from exc
+            raise LLMError(
+                "unexpected response payload"
+                + (f", body={_snippet(raw_body)!r}" if raw_body else "")
+                + (f", artifact={artifact_path}" if artifact_path is not None else "")
+            ) from exc
+        except (IndexError, TypeError) as exc:
             artifact_path = self._write_response_artifact(
                 "unexpected_response_payload",
                 raw_body,

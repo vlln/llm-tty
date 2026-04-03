@@ -55,6 +55,37 @@ class LLMClientTest(unittest.TestCase):
             payload = artifacts[0].read_text(encoding="utf-8")
             self.assertIn('"body": "{\\"choices\\":[{}]}"', payload)
 
+    def test_complete_records_artifact_for_empty_assistant_content(self) -> None:
+        class FakeResponse:
+            status = 200
+
+            def __init__(self) -> None:
+                self.headers = {"Content-Type": "application/json"}
+
+            def read(self) -> bytes:
+                return b'{"choices":[{"message":{"role":"assistant"}}]}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb) -> None:
+                return None
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            client = LLMClient(
+                api_key="test-key",
+                model="test-model",
+                base_url="http://example.test",
+                artifact_dir=Path(tmpdir),
+            )
+
+            with patch("llm_tty.llm_client.request.urlopen", return_value=FakeResponse()):
+                with self.assertRaisesRegex(LLMError, "empty assistant content"):
+                    client.complete([{"role": "user", "content": "hello"}])
+
+            artifacts = list(Path(tmpdir).glob("*_empty_assistant_content.json"))
+            self.assertEqual(len(artifacts), 1)
+
     def test_complete_records_artifact_for_non_json_response(self) -> None:
         class FakeResponse:
             status = 200

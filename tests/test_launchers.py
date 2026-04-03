@@ -88,8 +88,11 @@ class LauncherScriptTest(unittest.TestCase):
                       start)
                         exit 0
                         ;;
+                      cp)
+                        printf '%s\n' "$cmd" "$@"
+                        ;;
                       exec)
-                        printf '%s\n' "$@"
+                        printf '%s\n' "$cmd" "$@"
                         ;;
                       *)
                         echo "unexpected docker subcommand: $cmd" >&2
@@ -114,13 +117,10 @@ class LauncherScriptTest(unittest.TestCase):
                 env=env,
             )
 
-            self.assertIn('tell_path="$helper_dir/tell"', result.stdout)
-            self.assertIn('escape_path="$helper_dir/escape"', result.stdout)
-            self.assertIn('helper_name="$(basename "$0")"', result.stdout)
-            self.assertIn('if [ "$helper_name" = "escape" ]; then', result.stdout)
-            self.assertIn('set -- "__LLM_TTY_ESCAPE__"', result.stdout)
-            self.assertIn('ln -sf "$tell_path" "$escape_path"', result.stdout)
-            self.assertIn('if command -v python3 >/dev/null 2>&1; then', result.stdout)
+            self.assertIn('cp', result.stdout)
+            self.assertIn('attach-swebench-helper.sh', result.stdout)
+            self.assertIn('/tmp/llm-tty-bin/tell', result.stdout)
+            self.assertIn('export PATH=/tmp/llm-tty-bin:$PATH', result.stdout)
 
 
 if __name__ == "__main__":

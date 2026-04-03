@@ -386,6 +386,11 @@ def snapshot_run_inputs(config: RunBatchConfig, output_dir: Path) -> RunBatchCon
     compact_dst.write_text(compact_src.read_text(encoding="utf-8"), encoding="utf-8")
     launcher_dst.write_text(launcher_src.read_text(encoding="utf-8"), encoding="utf-8")
     launcher_dst.chmod(launcher_src.stat().st_mode)
+    helper_src = launcher_src.with_name("attach-swebench-helper.sh")
+    if helper_src.exists():
+        helper_dst = inputs_dir / helper_src.name
+        helper_dst.write_text(helper_src.read_text(encoding="utf-8"), encoding="utf-8")
+        helper_dst.chmod(helper_src.stat().st_mode)
 
     return RunBatchConfig(
         instances=config.instances,
