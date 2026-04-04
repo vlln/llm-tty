@@ -12,6 +12,21 @@ from .llm_client import LLMClient, LLMError
 from .pty_bridge import PTYBridge
 from .session_store import SessionStore
 
+LLM_REPLY_MAX_ATTEMPTS = 5
+
+
+def complete_with_retries(client: LLMClient, messages: list[dict[str, str]]) -> str:
+    last_error: Exception | None = None
+    for _ in range(LLM_REPLY_MAX_ATTEMPTS):
+        try:
+            if reply := client.complete(messages).strip():
+                return reply
+            last_error = RuntimeError("LLM returned an empty reply")
+        except LLMError as exc:
+            last_error = exc
+        time.sleep(1)
+    raise RuntimeError(f"LLM request failed after retries: {last_error}")
+
 
 @dataclass
 class TurnResult:
@@ -133,16 +148,7 @@ class SessionRuntime:
 
     def _get_llm_reply(self) -> str:
         self.context.compact_if_needed()
-        last_error: Exception | None = None
-        for _ in range(LLM_REPLY_MAX_ATTEMPTS):
-            try:
-                if reply := self.client.complete(self.context.messages()).strip():
-                    return reply
-                last_error = RuntimeError("LLM returned an empty reply")
-            except LLMError as exc:
-                last_error = exc
-            time.sleep(1)
-        raise RuntimeError(f"LLM request failed after retries: {last_error}")
+        return complete_with_retries(self.client, self.context.messages())
 
     def _finish(self, exit_code: int, error: str | None = None) -> int:
         data: dict[str, object] = {"exit_code": exit_code}
@@ -181,7 +187,7 @@ def create_session_runtime(
         client = LLMClient()
     compact_settings = load_compact_settings(getattr(client, "model", None))
     context = ContextManager(
-        summarize_fn=lambda msgs: client.complete([{"role": "system", "content": compact_prompt}, *msgs]),
+        summarize_fn=lambda msgs: complete_with_retries(client, [{"role": "system", "content": compact_prompt}, *msgs]),
         should_compact_fn=lambda msgs: should_compact_messages(msgs, compact_settings),
         session_store=session_store,
         initial_messages=(initial_messages or [{"role": "system", "content": system_prompt}]),
@@ -196,4 +202,3 @@ def create_session_runtime(
         detector=detector, environment=environment,
         client=client, context=context, bridge=bridge,
     )
-LLM_REPLY_MAX_ATTEMPTS = 5

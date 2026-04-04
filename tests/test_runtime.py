@@ -8,6 +8,7 @@ from unittest.mock import patch
 from llm_tty.environment import EnvironmentSpec, SHELL_BLOCK_SUBMIT_MODE, shell_block_command
 from llm_tty.llm_client import LLMError
 from llm_tty.pty_bridge import Frame
+from llm_tty.compact import CompactSettings
 from llm_tty.runtime import create_session_runtime
 from llm_tty.session_store import SessionStore
 
@@ -77,6 +78,20 @@ class FlakyLLMClient:
     def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
         self.calls += 1
         raise LLMError("empty assistant content")
+
+
+class FlakyCompactLLMClient:
+    def __init__(self, compact_prompt: str) -> None:
+        self.compact_prompt = compact_prompt
+        self.summary_calls = 0
+
+    def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
+        if messages and messages[0]["role"] == "system" and messages[0]["content"] == self.compact_prompt:
+            self.summary_calls += 1
+            if self.summary_calls < 5:
+                raise LLMError("chat completion failed: 502 upstream error")
+            return "summary ok"
+        return "/exit"
 
 
 class RuntimeTest(unittest.TestCase):
@@ -709,6 +724,46 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(flaky_client.calls, 5)
+
+    def test_context_compaction_retries_llm_failures_five_times(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            compact_path = Path(tmpdir) / "COMPACT.md"
+            compact_prompt = "compact prompt"
+            compact_path.write_text(compact_prompt, encoding="utf-8")
+            flaky_client = FlakyCompactLLMClient(compact_prompt)
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", lambda: flaky_client),
+                patch("llm_tty.runtime.load_compact_settings", lambda model: CompactSettings(context_window_tokens=None, trigger_ratio=0.6, fallback_char_threshold=1)),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                    compact_prompt_path=compact_path,
+                )
+                for index in range(12):
+                    runtime.context.append("user", f"user message {index}")
+                    runtime.context.append("assistant", f"assistant message {index}")
+                runtime.context.compact_if_needed()
+                messages = runtime.context.messages()
+                runtime.close()
+
+        self.assertEqual(flaky_client.summary_calls, 5)
+        self.assertIn("[Summary]\nsummary ok", [message["content"] for message in messages])
 
 if __name__ == "__main__":
     unittest.main()
