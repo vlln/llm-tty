@@ -34,7 +34,7 @@ class SwebenchAnalysisTest(unittest.TestCase):
             (session_dir / "events.jsonl").write_text(
                 "\n".join(
                     [
-                        json.dumps({"type": "tty.input", "data": {"raw_text": 'escape "done"\r\n'}}),
+                        json.dumps({"type": "tty.input", "data": {"raw_text": "exit 0\r\n"}}),
                         json.dumps({"type": "session.ended", "data": {"exit_code": 0}}),
                     ]
                 )
@@ -82,11 +82,11 @@ class SwebenchAnalysisTest(unittest.TestCase):
                 analysis = analyze_batch_dir(batch_dir)
 
         self.assertEqual(analysis["eval_outcome_counts"]["resolved"], 1)
-        self.assertEqual(analysis["completion_mode_counts"]["escape"], 1)
+        self.assertEqual(analysis["completion_mode_counts"]["exit"], 1)
         self.assertEqual(analysis["patch_type_counts"]["complete_fix"], 1)
         self.assertEqual(analysis["runs"][0]["report_file"], str(report_dir / "report.json"))
 
-    def test_analyze_batch_dir_detects_escape_failure_then_exit(self) -> None:
+    def test_analyze_batch_dir_detects_exit_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             batch_dir = Path(tmpdir) / "batch"
             batch_dir.mkdir(parents=True)
@@ -109,10 +109,8 @@ class SwebenchAnalysisTest(unittest.TestCase):
             (session_dir / "events.jsonl").write_text(
                 "\n".join(
                     [
-                        json.dumps({"type": "tty.input", "data": {"raw_text": 'escape "done"\r\n'}}),
-                        json.dumps({"type": "tty.output", "data": {"clean_text": "bash: escape: command not found\n"}}),
-                        json.dumps({"type": "tty.input", "data": {"raw_text": "exit\r\n"}}),
-                        json.dumps({"type": "session.ended", "data": {"exit_code": 127}}),
+                        json.dumps({"type": "tty.input", "data": {"raw_text": "exit 1\r\n"}}),
+                        json.dumps({"type": "session.ended", "data": {"exit_code": 1}}),
                     ]
                 )
                 + "\n",
@@ -138,8 +136,7 @@ class SwebenchAnalysisTest(unittest.TestCase):
 
             analysis = analyze_batch_dir(batch_dir)
 
-        self.assertEqual(analysis["completion_mode_counts"]["escape_failed_then_exit"], 1)
-        self.assertEqual(analysis["escape_failure_runs"], 1)
+        self.assertEqual(analysis["completion_mode_counts"]["exit_error"], 1)
         self.assertEqual(analysis["shell_exit_runs"], 1)
 
     def test_analyze_batch_dir_uses_local_aggregate_eval_report(self) -> None:

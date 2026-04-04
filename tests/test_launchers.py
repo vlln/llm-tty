@@ -71,7 +71,7 @@ class LauncherScriptTest(unittest.TestCase):
         self.assertEqual(payload["display_name"], "swebench-instance")
         self.assertEqual(payload["ready_command"], "printf 'Environment is ready. Waiting for the task.\\n'")
 
-    def test_attach_swebench_instance_injects_escape_helper(self) -> None:
+    def test_attach_swebench_instance_configures_shell_environment_without_helper_injection(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             fake_docker = Path(tmpdir) / "docker"
             fake_docker.write_text(
@@ -87,9 +87,6 @@ class LauncherScriptTest(unittest.TestCase):
                         ;;
                       start)
                         exit 0
-                        ;;
-                      cp)
-                        printf '%s\n' "$cmd" "$@"
                         ;;
                       exec)
                         printf '%s\n' "$cmd" "$@"
@@ -117,13 +114,12 @@ class LauncherScriptTest(unittest.TestCase):
                 env=env,
             )
 
-            self.assertIn('cp', result.stdout)
-            self.assertIn('attach-swebench-helper.sh', result.stdout)
-            self.assertIn('/tmp/llm-tty-bin/tell', result.stdout)
-            self.assertIn('export PATH=/tmp/llm-tty-bin:$PATH', result.stdout)
+            self.assertNotIn('attach-swebench-helper.sh', result.stdout)
+            self.assertNotIn('/tmp/llm-tty-bin', result.stdout)
             self.assertIn('export GIT_PAGER=cat', result.stdout)
             self.assertIn('export PAGER=cat', result.stdout)
             self.assertIn('export LESS=', result.stdout)
+            self.assertIn('export PS1=', result.stdout)
             self.assertIn('__LLM_TTY_LAUNCHER_ENV__', result.stdout)
 
     def test_attach_swebench_instance_keeps_original_tell_url_for_invalid_gateway(self) -> None:

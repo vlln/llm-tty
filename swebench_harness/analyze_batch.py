@@ -112,8 +112,6 @@ def summarize_session(session_dir: Path | None) -> dict[str, Any]:
         return {
             "session_exists": False,
             "tty_input_count": 0,
-            "escape_attempt_count": 0,
-            "escape_command_not_found_count": 0,
             "shell_exit_count": 0,
             "completion_mode": "missing",
             "session_exit_code": None,
@@ -124,29 +122,21 @@ def summarize_session(session_dir: Path | None) -> dict[str, Any]:
     tty_outputs = [event for event in events if str(event.get("type")) == "tty.output" and isinstance(event.get("data"), dict)]
     session_end = next((event for event in reversed(events) if str(event.get("type")) == "session.ended"), None)
 
-    escape_attempt_count = 0
     shell_exit_count = 0
     for event in tty_inputs:
         raw_text = str(event["data"].get("raw_text", "")).strip()
-        if raw_text.startswith("escape "):
-            escape_attempt_count += 1
-        if raw_text == "exit":
+        if raw_text.startswith("exit"):
             shell_exit_count += 1
 
-    escape_command_not_found_count = sum(
-        1 for event in tty_outputs if "escape: command not found" in str(event["data"].get("clean_text", "") or event["data"].get("raw_text", ""))
-    )
     session_exit_code = None
     if isinstance(session_end, dict) and isinstance(session_end.get("data"), dict):
         value = session_end["data"].get("exit_code")
         session_exit_code = int(value) if isinstance(value, int) else None
 
-    if escape_attempt_count > 0 and escape_command_not_found_count == 0 and session_exit_code == 0:
-        completion_mode = "escape"
-    elif escape_attempt_count > 0 and escape_command_not_found_count > 0 and shell_exit_count > 0:
-        completion_mode = "escape_failed_then_exit"
-    elif shell_exit_count > 0:
+    if shell_exit_count > 0 and session_exit_code == 0:
         completion_mode = "exit"
+    elif shell_exit_count > 0:
+        completion_mode = "exit_error"
     elif session_exit_code == 0:
         completion_mode = "clean_exit"
     else:
@@ -155,8 +145,6 @@ def summarize_session(session_dir: Path | None) -> dict[str, Any]:
     return {
         "session_exists": True,
         "tty_input_count": len(tty_inputs),
-        "escape_attempt_count": escape_attempt_count,
-        "escape_command_not_found_count": escape_command_not_found_count,
         "shell_exit_count": shell_exit_count,
         "completion_mode": completion_mode,
         "session_exit_code": session_exit_code,
@@ -289,8 +277,6 @@ def analyze_batch_dir(batch_dir: Path) -> dict[str, Any]:
         "patch_type_counts": count_by_key(analyses, "patch_type"),
         "completion_mode_counts": count_by_key(analyses, "completion_mode"),
         "regression_run_count": sum(1 for run in analyses if run["has_regression"]),
-        "successful_escape_runs": sum(1 for run in analyses if run["completion_mode"] == "escape"),
-        "escape_failure_runs": sum(1 for run in analyses if run["escape_command_not_found_count"] > 0),
         "shell_exit_runs": sum(1 for run in analyses if run["shell_exit_count"] > 0),
         "runs": analyses,
     }

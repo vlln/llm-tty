@@ -56,8 +56,6 @@ def run_llm_tty(
         str(system_path),
         "--compact-file",
         str(compact_path),
-        "--suppress-print-tell-message",
-        "__LLM_TTY_ESCAPE__",
         "-p",
         prompt,
     ]
