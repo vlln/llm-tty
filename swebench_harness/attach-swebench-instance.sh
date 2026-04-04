@@ -56,6 +56,9 @@ docker exec "$container_name" /bin/bash -lc "$(printf 'chmod +x %q && ln -sf %q 
 container_script="$(cat <<EOF
 export LLM_TTY_TELL_URL=$(printf '%q' "$container_tell_url")
 export PATH=$(printf '%q' "$helper_dir"):\$PATH
+export GIT_PAGER=cat
+export PAGER=cat
+export LESS=
 source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || conda activate testbed >/dev/null 2>&1 || true
 export PS1="[\\t] \\u@\\h:\\w\\$ "
 exec bash -i

@@ -121,6 +121,9 @@ class LauncherScriptTest(unittest.TestCase):
             self.assertIn('attach-swebench-helper.sh', result.stdout)
             self.assertIn('/tmp/llm-tty-bin/tell', result.stdout)
             self.assertIn('export PATH=/tmp/llm-tty-bin:$PATH', result.stdout)
+            self.assertIn('export GIT_PAGER=cat', result.stdout)
+            self.assertIn('export PAGER=cat', result.stdout)
+            self.assertIn('export LESS=', result.stdout)
 
 
 if __name__ == "__main__":
