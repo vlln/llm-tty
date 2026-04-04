@@ -17,6 +17,8 @@ EOF
   exit 0
 fi
 
+docker start "$container_name" >/dev/null
+
 container_tell_url="$tell_url"
 gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$container_name" 2>/dev/null || true)"
 if [[ -n "$gateway" ]]; then
@@ -48,8 +50,6 @@ PY
 )"
 fi
 
-docker start "$container_name" >/dev/null
-
 helper_src="$SCRIPT_DIR/attach-swebench-helper.sh"
 helper_dir="/tmp/llm-tty-bin"
 tell_path="$helper_dir/tell"
@@ -59,6 +59,23 @@ docker exec "$container_name" /bin/bash -lc "$(printf 'mkdir -p %q' "$helper_dir
 docker cp "$helper_src" "${container_name}:${tell_path}"
 docker exec "$container_name" /bin/bash -lc "$(printf 'chmod +x %q && ln -sf %q %q' "$tell_path" "$tell_path" "$escape_path")" >/dev/null
 
+launcher_env_json="$(
+  python3 - "$container_tell_url" "$helper_dir" <<'PY'
+import json
+import sys
+
+tell_url, helper_dir = sys.argv[1], sys.argv[2]
+print(json.dumps({
+    "LLM_TTY_TELL_URL": tell_url,
+    "PATH_prefix": helper_dir,
+    "GIT_PAGER": "cat",
+    "PAGER": "cat",
+    "LESS": "",
+    "workdir": "/testbed",
+}))
+PY
+)"
+
 container_script="$(cat <<EOF
 export LLM_TTY_TELL_URL=$(printf '%q' "$container_tell_url")
 export PATH=$(printf '%q' "$helper_dir"):\$PATH
@@ -66,6 +83,7 @@ export GIT_PAGER=cat
 export PAGER=cat
 export LESS=
 source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || conda activate testbed >/dev/null 2>&1 || true
+printf '%s\n' $(printf '%q' "__LLM_TTY_LAUNCHER_ENV__ $launcher_env_json")
 export PS1="[\\t] \\u@\\h:\\w\\$ "
 exec bash -i
 EOF
