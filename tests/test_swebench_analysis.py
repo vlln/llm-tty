@@ -142,6 +142,72 @@ class SwebenchAnalysisTest(unittest.TestCase):
         self.assertEqual(analysis["escape_failure_runs"], 1)
         self.assertEqual(analysis["shell_exit_runs"], 1)
 
+    def test_analyze_batch_dir_uses_local_aggregate_eval_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            batch_dir = Path(tmpdir) / "batch"
+            batch_dir.mkdir(parents=True)
+            run_id = "demo-run"
+
+            for instance_id, status in (("demo__1", "completed"), ("demo__2", "empty_patch")):
+                work_dir = batch_dir / instance_id
+                work_dir.mkdir()
+                prediction_path = work_dir / "prediction.json"
+                prediction_path.write_text(
+                    json.dumps(
+                        {
+                            "instance_id": instance_id,
+                            "model_name_or_path": "demo-model",
+                            "model_patch": "" if instance_id == "demo__2" else "diff --git a/src/app.py b/src/app.py\n",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                session_dir = Path(tmpdir) / f"session-{instance_id}"
+                session_dir.mkdir()
+                (session_dir / "events.jsonl").write_text(
+                    json.dumps({"type": "session.ended", "data": {"exit_code": 0}}) + "\n",
+                    encoding="utf-8",
+                )
+                with (batch_dir / "results.jsonl").open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        json.dumps(
+                            {
+                                "instance_id": instance_id,
+                                "repo": "demo/repo",
+                                "status": status,
+                                "return_code": 0,
+                                "work_dir": str(work_dir),
+                                "prediction_file": str(prediction_path),
+                                "session_id": f"session-{instance_id}",
+                                "session_dir": str(session_dir),
+                            }
+                        )
+                        + "\n"
+                    )
+
+            (batch_dir / "run_batch.config.yaml").write_text(f"run_id: {run_id}\n", encoding="utf-8")
+            (batch_dir / f"demo-model.{run_id}.json").write_text(
+                json.dumps(
+                    {
+                        "submitted_ids": ["demo__1", "demo__2"],
+                        "completed_ids": [],
+                        "resolved_ids": [],
+                        "unresolved_ids": [],
+                        "empty_patch_ids": ["demo__2"],
+                        "error_ids": [],
+                        "schema_version": 2,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            analysis = analyze_batch_dir(batch_dir)
+
+        self.assertEqual(analysis["aggregate_report_file"], str(batch_dir / "demo-model.demo-run.json"))
+        self.assertEqual(analysis["eval_outcome_counts"]["eval_incomplete"], 1)
+        self.assertEqual(analysis["eval_outcome_counts"]["not_evaluated"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

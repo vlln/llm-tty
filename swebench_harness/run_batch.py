@@ -540,6 +540,7 @@ def run_instance(
 
 
 def build_official_eval_command(config: RunBatchConfig, predictions_path: Path, instance_ids: list[str]) -> list[str]:
+    report_dir = Path(config.report_dir).resolve() if config.report_dir else (predictions_path.parent / "official_eval")
     command = [
         sys.executable,
         str(PROJECT_ROOT / "swebench_harness" / "official_eval.py"),
@@ -555,13 +556,13 @@ def build_official_eval_command(config: RunBatchConfig, predictions_path: Path, 
         str(config.num_workers),
         "--cache-level",
         config.cache_level,
+        "--report-dir",
+        str(report_dir),
     ]
     if config.timeout:
         command.extend(["--timeout", str(config.timeout)])
     if config.namespace:
         command.extend(["--namespace", str(config.namespace)])
-    if config.report_dir:
-        command.extend(["--report-dir", str(Path(config.report_dir).resolve())])
     if config.clean:
         command.extend(["--clean", config.clean])
     if config.force_rebuild:
@@ -708,6 +709,7 @@ def main() -> int:
         summary["eval_return_code"] = subprocess.run(
             build_official_eval_command(config, predictions_path, eval_instance_ids),
             check=False,
+            cwd=output_dir,
         ).returncode
     elif not config.skip_eval:
         summary["eval_skipped_reason"] = "official eval only supports dataset-backed instance sources"

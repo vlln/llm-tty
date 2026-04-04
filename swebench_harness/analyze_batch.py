@@ -51,6 +51,15 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+def find_aggregate_report(*, batch_dir: Path, run_id: str) -> tuple[Path | None, dict[str, Any] | None]:
+    candidates = sorted(batch_dir.glob(f"*{run_id}.json"))
+    for path in candidates:
+        payload = read_json(path)
+        if payload is not None and "submitted_ids" in payload:
+            return path, payload
+    return None, None
+
+
 def extract_patch_files(model_patch: str) -> list[str]:
     files: list[str] = []
     for line in model_patch.splitlines():
@@ -154,7 +163,13 @@ def summarize_session(session_dir: Path | None) -> dict[str, Any]:
     }
 
 
-def analyze_record(*, batch_dir: Path, run_id: str, record: dict[str, Any]) -> dict[str, Any]:
+def analyze_record(
+    *,
+    batch_dir: Path,
+    run_id: str,
+    aggregate_report: dict[str, Any] | None,
+    record: dict[str, Any],
+) -> dict[str, Any]:
     work_dir = Path(str(record["work_dir"]))
     prediction = read_json(Path(str(record["prediction_file"]))) or {}
     model_patch = str(prediction.get("model_patch", ""))
@@ -188,11 +203,34 @@ def analyze_record(*, batch_dir: Path, run_id: str, record: dict[str, Any]) -> d
 
     session_dir = Path(str(record["session_dir"])).resolve() if record.get("session_dir") else None
     session_summary = summarize_session(session_dir)
-    eval_outcome = (
-        "resolved"
-        if resolved
-        else ("unresolved" if report_payload is not None else ("not_evaluated" if str(record["status"]) in {"run_error", "empty_patch", "skipped"} else "eval_error"))
-    )
+    instance_id = str(record["instance_id"])
+    if resolved:
+        eval_outcome = "resolved"
+    elif report_payload is not None:
+        eval_outcome = "unresolved"
+    elif aggregate_report is not None:
+        submitted_ids = set(str(item) for item in aggregate_report.get("submitted_ids", []))
+        completed_ids = set(str(item) for item in aggregate_report.get("completed_ids", []))
+        unresolved_ids = set(str(item) for item in aggregate_report.get("unresolved_ids", []))
+        resolved_ids = set(str(item) for item in aggregate_report.get("resolved_ids", []))
+        empty_patch_ids = set(str(item) for item in aggregate_report.get("empty_patch_ids", []))
+        error_ids = set(str(item) for item in aggregate_report.get("error_ids", []))
+        if instance_id in resolved_ids:
+            eval_outcome = "resolved"
+        elif instance_id in unresolved_ids:
+            eval_outcome = "unresolved"
+        elif instance_id in empty_patch_ids:
+            eval_outcome = "not_evaluated"
+        elif instance_id in error_ids:
+            eval_outcome = "eval_error"
+        elif instance_id in submitted_ids and instance_id not in completed_ids:
+            eval_outcome = "eval_incomplete"
+        else:
+            eval_outcome = "eval_error"
+    elif str(record["status"]) in {"run_error", "empty_patch", "skipped"}:
+        eval_outcome = "not_evaluated"
+    else:
+        eval_outcome = "eval_error"
 
     return {
         "instance_id": record["instance_id"],
@@ -229,12 +267,22 @@ def analyze_batch_dir(batch_dir: Path) -> dict[str, Any]:
     run_config = read_yaml(batch_dir / "run_batch.config.yaml") or {}
     run_id = str(run_config.get("run_id") or f"llm-tty-batch-{batch_dir.name}")
     records = read_jsonl(batch_dir / "results.jsonl")
-    analyses = [analyze_record(batch_dir=batch_dir, run_id=run_id, record=record) for record in records]
+    aggregate_report_path, aggregate_report = find_aggregate_report(batch_dir=batch_dir, run_id=run_id)
+    analyses = [
+        analyze_record(
+            batch_dir=batch_dir,
+            run_id=run_id,
+            aggregate_report=aggregate_report,
+            record=record,
+        )
+        for record in records
+    ]
 
     summary = {
         "batch_dir": str(batch_dir),
         "run_id": run_id,
         "run_config_file": str((batch_dir / "run_batch.config.yaml").resolve()),
+        "aggregate_report_file": str(aggregate_report_path) if aggregate_report_path else None,
         "run_count": len(analyses),
         "status_counts": count_by_key(analyses, "status"),
         "eval_outcome_counts": count_by_key(analyses, "eval_outcome"),

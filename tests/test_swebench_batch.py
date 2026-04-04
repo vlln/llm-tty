@@ -62,6 +62,20 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertEqual(command.count("--instance-id"), 2)
         self.assertIn("--max-workers", command)
         self.assertIn("4", command)
+        self.assertIn("--report-dir", command)
+        self.assertIn("/tmp/reports", command)
+
+    def test_build_official_eval_command_defaults_report_dir_under_batch(self) -> None:
+        config = RunBatchConfig(
+            instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="dev"),
+            run_id="batch-demo",
+            num_workers=1,
+            cache_level="instance",
+        )
+        predictions_path = Path("/tmp/batch/predictions.jsonl")
+        command = build_official_eval_command(config, predictions_path, ["demo__1"])
+        report_dir_index = command.index("--report-dir") + 1
+        self.assertEqual(command[report_dir_index], "/tmp/batch/official_eval")
 
     def test_build_paths_uses_instance_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
