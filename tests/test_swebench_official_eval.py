@@ -14,7 +14,7 @@ class SwebenchOfficialEvalTest(unittest.TestCase):
             dataset_name="princeton-nlp/SWE-bench_Lite",
             split="test",
             predictions_path="/tmp/predictions.jsonl",
-            instance_id=["demo__1"],
+            instance_id=["demo__1", "demo__2"],
             run_id="strict-demo",
             max_workers="1",
             timeout="900",
@@ -35,6 +35,8 @@ class SwebenchOfficialEvalTest(unittest.TestCase):
         self.assertIn("900", command)
         self.assertIn("--instance_ids", command)
         self.assertIn("demo__1", command)
+        self.assertIn("demo__2", command)
+        self.assertEqual(command.count("--instance_ids"), 1)
 
     def test_load_prediction_records_returns_empty_for_empty_jsonl(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

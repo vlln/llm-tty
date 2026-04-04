@@ -65,6 +65,17 @@ class SwebenchBatchTest(unittest.TestCase):
         self.assertIn("--report-dir", command)
         self.assertIn("/tmp/reports", command)
 
+    def test_build_official_eval_command_groups_instance_ids_for_official_wrapper(self) -> None:
+        config = RunBatchConfig(
+            instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="dev"),
+            run_id="batch-demo",
+            num_workers=2,
+            cache_level="instance",
+        )
+        command = build_official_eval_command(config, Path("/tmp/predictions.jsonl"), ["demo__1", "demo__2", "demo__3"])
+        positions = [i for i, value in enumerate(command) if value == "--instance-id"]
+        self.assertEqual(len(positions), 3)
+
     def test_build_official_eval_command_defaults_report_dir_under_batch(self) -> None:
         config = RunBatchConfig(
             instances=InstanceSourceConfig(type="swe_bench", subset="lite", split="dev"),

@@ -57,8 +57,8 @@ def build_command(args: argparse.Namespace) -> list[str]:
         command.extend(["--clean", args.clean])
     if args.force_rebuild:
         command.extend(["--force_rebuild", args.force_rebuild])
-    for instance_id in args.instance_id:
-        command.extend(["--instance_ids", instance_id])
+    if args.instance_id:
+        command.extend(["--instance_ids", *args.instance_id])
     return command
 
 
