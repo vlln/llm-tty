@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 DEFAULT_CONTEXT_WINDOW_BY_MODEL = {
+    "gpt-5.4": 1_050_000,
     "glm-4-long": 1_000_000,
     "glm-5": 128_000,
     "qwen-long": 1_000_000,

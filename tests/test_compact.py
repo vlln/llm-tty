@@ -21,6 +21,9 @@ class CompactSettingsTest(unittest.TestCase):
     def test_model_default_context_window_is_used_when_env_is_missing(self) -> None:
         self.assertEqual(resolve_context_window_tokens("GLM-5", {}), 128_000)
 
+    def test_gpt_5_4_uses_large_default_context_window(self) -> None:
+        self.assertEqual(resolve_context_window_tokens("gpt-5.4", {}), 1_050_000)
+
     def test_unknown_model_has_no_default_context_window(self) -> None:
         self.assertIsNone(resolve_context_window_tokens("unknown-model", {}))
 
