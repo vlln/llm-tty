@@ -46,6 +46,7 @@ class SessionRuntime:
     bridge: PTYBridge
     current_prompt: str = ""
     requested_exit_code: int | None = None
+    stop_requested: bool = False
 
     def complete_startup(self) -> int | None:
         if self.environment.interactive_startup:
@@ -75,6 +76,7 @@ class SessionRuntime:
 
     def request_stop(self, exit_code: int = 0) -> None:
         self.requested_exit_code = exit_code
+        self.stop_requested = True
         self.bridge.terminate()
 
     def _record_bridge_event(self, event_type: str, data: dict[str, object]) -> None:
@@ -93,6 +95,8 @@ class SessionRuntime:
                 return exit_code
 
         while True:
+            if self.stop_requested:
+                return self._finish(self.requested_exit_code or 0)
             reply = self._get_llm_reply()
             self.context.append("assistant", reply)
             
@@ -103,6 +107,8 @@ class SessionRuntime:
 
             if (exit_code := self._process_turn(expect_prompt=True)) is not None:
                 return exit_code
+            if self.stop_requested:
+                return self._finish(self.requested_exit_code or 0)
 
     def _process_turn(self, expect_prompt: bool) -> int | None:
         turn = self._read_turn(expect_prompt)

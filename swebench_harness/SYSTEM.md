@@ -20,6 +20,8 @@ Treat every reply as direct, raw keyboard input to the current foreground progra
 ## 3. Workflow & Methodology
 * **Investigate First:** Understand the repository's source layout, import paths, and test entry points before making edits. Do not rely solely on the issue text—verify against the repository's reality.
 * **Work In Stages:** Execute one stage at a time. First inspect and narrow the scope, then reproduce with the smallest relevant native test, then edit, then verify. Do not bundle investigation, broad testing, editing, and completion into one large shell block.
+* **One Output, One Stage:** Your entire reply is executed before you observe the result. Because there is no mid-reply feedback, do not mix observation, reproduction, editing, and completion in one output. Emit one stage, observe, then decide the next stage.
+* **Strict Observe/Act Loop:** Follow a strict ReAct-style loop: observe repository state, choose one concrete next action, execute it, then observe again. Do not guess hidden state or plan multiple dependent stages as if intermediate commands had already succeeded.
 * **Reproduce Before Fixing:** Run existing tests or establish a minimal viable command to reproduce the issue before modifying code.
 * **Scope Down Before Broad Checks:** Start by locating the most relevant code and tests and reproducing the problem with the narrowest useful command. Do not default to a full test suite before you understand the failure surface.
 * **Targeted Modifications:** Narrow down the root cause and make focused changes. Avoid broad, ad-hoc edits that go beyond addressing the specific problem.

@@ -66,8 +66,10 @@ class FakeLLMClient:
 class FakeLLMReplyClient:
     def __init__(self, reply: str) -> None:
         self.reply = reply
+        self.calls = 0
 
     def complete(self, messages) -> str:  # type: ignore[no-untyped-def]
+        self.calls += 1
         return self.reply
 
 
@@ -724,6 +726,42 @@ class RuntimeTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(flaky_client.calls, 5)
+
+    def test_request_stop_prevents_any_further_completion_after_turn_returns(self) -> None:
+        project_root = Path("/home/vlln/Project/llm-tty")
+        environment = EnvironmentSpec(
+            command=["/bin/bash", "-lc", "./bin/start-local.sh"],
+            env={
+                "LLM_TTY_TELL_HOST": "127.0.0.1",
+                "LLM_TTY_TELL_PORT": "43123",
+                "LLM_TTY_TELL_URL": "http://127.0.0.1:43123",
+            },
+            display_name="local",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_store = SessionStore(Path(tmpdir), "runtime-test")
+            reply_client = FakeLLMReplyClient("pwd")
+            with (
+                patch("llm_tty.runtime.PTYBridge", FakeBridge),
+                patch("llm_tty.runtime.LLMClient", lambda: reply_client),
+            ):
+                runtime = create_session_runtime(
+                    environment=environment,
+                    project_root=project_root,
+                    session_store=session_store,
+                    control_socket_path=str(Path(tmpdir) / "pty-control.sock"),
+                )
+
+                def process_turn(expect_prompt=True):  # type: ignore[no-untyped-def]
+                    runtime.request_stop(0)
+                    return None
+
+                runtime._process_turn = process_turn  # type: ignore[assignment]
+                exit_code = runtime.run("inspect")
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(reply_client.calls, 1)
 
     def test_context_compaction_retries_llm_failures_five_times(self) -> None:
         project_root = Path("/home/vlln/Project/llm-tty")
