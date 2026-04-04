@@ -21,12 +21,18 @@ container_tell_url="$tell_url"
 gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$container_name" 2>/dev/null || true)"
 if [[ -n "$gateway" ]]; then
   container_tell_url="$(python3 - "$tell_url" "$gateway" <<'PY'
+import ipaddress
 import sys
 from urllib.parse import urlparse, urlunparse
 
 url, gateway = sys.argv[1], sys.argv[2]
 parsed = urlparse(url)
 if parsed.hostname not in {"127.0.0.1", "localhost", "0.0.0.0"}:
+    print(url)
+    raise SystemExit
+try:
+    ipaddress.ip_address(gateway)
+except ValueError:
     print(url)
     raise SystemExit
 

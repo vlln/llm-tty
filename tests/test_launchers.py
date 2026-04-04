@@ -125,6 +125,57 @@ class LauncherScriptTest(unittest.TestCase):
             self.assertIn('export PAGER=cat', result.stdout)
             self.assertIn('export LESS=', result.stdout)
 
+    def test_attach_swebench_instance_keeps_original_tell_url_for_invalid_gateway(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_docker = Path(tmpdir) / "docker"
+            fake_docker.write_text(
+                textwrap.dedent(
+                    """\
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    cmd="${1:-}"
+                    shift || true
+                    case "$cmd" in
+                      inspect)
+                        printf '%s\n' "invalid IP"
+                        ;;
+                      start)
+                        exit 0
+                        ;;
+                      cp)
+                        exit 0
+                        ;;
+                      exec)
+                        if [[ "${1:-}" == "-it" ]]; then
+                          printf '%s\n' "$@"
+                        fi
+                        ;;
+                      *)
+                        echo "unexpected docker subcommand: $cmd" >&2
+                        exit 1
+                        ;;
+                    esac
+                    """
+                ),
+                encoding="utf-8",
+            )
+            fake_docker.chmod(fake_docker.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{tmpdir}:{env['PATH']}"
+            env["LLM_TTY_TELL_URL"] = "http://127.0.0.1:9590/tell"
+
+            result = subprocess.run(
+                ["/usr/bin/bash", str(self.project_root / "swebench_harness" / "attach-swebench-instance.sh"), "demo-container"],
+                check=True,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+
+            self.assertIn("export LLM_TTY_TELL_URL=http://127.0.0.1:9590/tell", result.stdout)
+            self.assertNotIn("invalid\\ IP", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
