@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+container_name="${1:-}"
+if [[ -z "$container_name" ]]; then
+  echo "container name is required: pass it as the first argument" >&2
+  exit 1
+fi
+
+tell_url="${LLM_TTY_TELL_URL:?LLM_TTY_TELL_URL is required}"
+
+if [[ "${LLM_TTY_LAUNCHER_MODE:-}" == "describe" ]]; then
+  cat <<'EOF'
+{"display_name":"swebench-instance","interactive_startup":false,"tell_server_host":"0.0.0.0","ready_command":"printf 'Environment is ready. Waiting for the task.\\n'","submit_mode":"shell_block","interactive_foreground":false}
+EOF
+  exit 0
+fi
+
+docker start "$container_name" >/dev/null
+
+container_tell_url="$tell_url"
+gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$container_name" 2>/dev/null || true)"
+if [[ -n "$gateway" ]]; then
+  container_tell_url="$(python3 - "$tell_url" "$gateway" <<'PY'
+import ipaddress
+import sys
+from urllib.parse import urlparse, urlunparse
+
+url, gateway = sys.argv[1], sys.argv[2]
+parsed = urlparse(url)
+if parsed.hostname not in {"127.0.0.1", "localhost", "0.0.0.0"}:
+    print(url)
+    raise SystemExit
+try:
+    ipaddress.ip_address(gateway)
+except ValueError:
+    print(url)
+    raise SystemExit
+
+userinfo = ""
+if parsed.username is not None:
+    userinfo = parsed.username
+    if parsed.password is not None:
+        userinfo += f":{parsed.password}"
+    userinfo += "@"
+port = f":{parsed.port}" if parsed.port is not None else ""
+print(urlunparse(parsed._replace(netloc=f"{userinfo}{gateway}{port}")))
+PY
+)"
+fi
+
+launcher_env_json="$(
+  python3 - "$container_tell_url" <<'PY'
+import json
+import sys
+
+tell_url = sys.argv[1]
+print(json.dumps({
+    "LLM_TTY_TELL_URL": tell_url,
+    "GIT_PAGER": "cat",
+    "PAGER": "cat",
+    "LESS": "",
+    "workdir": "/testbed",
+    "PS1": "[\\t] \\u@\\h:\\w\\$ ",
+}))
+PY
+)"
+
+container_script="$(cat <<EOF
+export LLM_TTY_TELL_URL=$(printf '%q' "$container_tell_url")
+export GIT_PAGER=cat
+export PAGER=cat
+export LESS=
+source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || conda activate testbed >/dev/null 2>&1 || true
+printf '%s\n' $(printf '%q' "__LLM_TTY_LAUNCHER_ENV__ $launcher_env_json")
+export PS1="[\\t] \\u@\\h:\\w\\$ "
+exec bash -i
+EOF
+)"
+
+exec docker exec -it -w /testbed "$container_name" /bin/bash -lc "$container_script"

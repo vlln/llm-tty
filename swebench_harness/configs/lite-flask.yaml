@@ -1,0 +1,13 @@
+instances:
+  type: swe_bench
+  subset: lite
+  split: test
+  filter: "^pallets__flask-"
+  slice: "0:4"
+prompts:
+  system_file: swebench_harness/SYSTEM.md
+  compact_file: swebench_harness/COMPACT.md
+runtime:
+  launcher: swebench_harness/attach-swebench-instance.sh
+num_workers: 2
+cache_level: instance
